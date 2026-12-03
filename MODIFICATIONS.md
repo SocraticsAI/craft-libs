@@ -41,14 +41,18 @@ changes touch carries a notice on its first line.
    100-twip margins) it took the inherited margins away, in Word and in layout. Now:
    - Table styles: a `w:tblCellMar` with every side is `TableStyleParts::cell_margins` as before; one that leaves
      sides out (or is empty) is the new `TableStyleParts::cell_margin_sides`, written back with only its sides.
-     `TableStyleParts::overlay` lays its sides over the based-on style's margins (Word's, the new
-     `styles::WORD_CELL_MARGINS`, under a style with none), so `StyleSheet::table_style` and layout get the
-     inherited sides; an empty one changes nothing.
-   - Tables: the reader already filled a partial `w:tblCellMar`'s missing sides from the style
-     (`TableProps::cell_margins`, which layout uses); the sides it gave are kept in the new
-     `TableProps::partial_cell_margins` (`PartialCellMargins`) and written back alone while the margins are
-     still those read. Edited margins are written whole, as before.
+     `TableStyleParts::overlay` lays its sides over the based-on style's margins, and `StyleSheet::table_style`
+     fills the sides no style in the chain gives as the reader does a table's: Word's (`styles::WORD_CELL_MARGINS`,
+     which `craft_docx`'s reader now re-exports), or none in a file without a default table style (the new
+     `StyleSheet::no_default_table_style`). Layout gets the inherited sides; an empty one changes nothing.
+   - Tables and rows: the reader already filled a partial `w:tblCellMar`'s missing sides from the style
+     (`TableProps::cell_margins`, which layout uses); a row's `w:tblPrEx` one now fills them from the table's
+     margins instead of 0. The sides given are kept in the new `TableProps::partial_cell_margins`
+     (`PartialCellMargins`, with the table style they inherited from) and written back alone while the margins
+     and that style are unchanged, a tracked change's old properties included. Restyled or edited, the margins
+     the app shows are written whole. `TableProps` equality compares only the partial sides that would still be
+     written, and `CellProps` equality only `partial_margins` that `margins` doesn't override.
    - Cells already kept a partial `w:tcMar` (`CellProps::partial_margins`).
    - Files: `crates/wordmodel/src/{props.rs,styles.rs,props/table_props.rs}`,
-     `crates/docx/src/{read/props.rs,read/styles.rs,read/story/blocks.rs,write/props.rs,write/styles.rs}`,
+     `crates/docx/src/{read/props.rs,read/styles.rs,read/story/blocks.rs,write/props.rs,write/styles.rs,write/story/blocks.rs}`,
      `crates/docx/tests/it/{main.rs,partial_cell_margins.rs}`. Could be proposed upstream.

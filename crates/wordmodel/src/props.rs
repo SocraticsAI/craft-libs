@@ -1,4 +1,4 @@
-// Modified by Socratics, 2026: theme references kept for writing back. See MODIFICATIONS.md.
+// Modified by Socratics, 2026: theme references kept for writing back; partial table cell margins. See MODIFICATIONS.md.
 //! Character, paragraph, table and cell properties.
 //!
 //! Every field is an `Option`: `None` means "inherit" (from the style chain, then document
@@ -21,12 +21,16 @@ macro_rules! drop_same_fields {
 /// `PartialEq` for properties with theme references (`theme`): every other field, named so a
 /// new one can't be missed, and the references that still hold (`live_theme`); a reference an
 /// edit left stale makes no difference, as it isn't written either.
+/// Fields after `live` are compared through the method named beside them, which gives only what
+/// still holds (partial margins a writer would still write).
 macro_rules! eq_with_live_theme {
-    ($t:ident; $($f:ident),* $(,)?) => {
+    ($t:ident; $($f:ident),* $(,)? $(; live $($lf:ident => $lm:ident),* $(,)?)?) => {
         impl PartialEq for $t {
             fn eq(&self, other: &Self) -> bool {
-                let $t { $($f: _,)* theme: _ } = self;
-                $( self.$f == other.$f && )* ((self.theme.is_none() && other.theme.is_none()) || self.live_theme() == other.live_theme())
+                let $t { $($f: _,)* $($($lf: _,)*)? theme: _ } = self;
+                $( self.$f == other.$f && )*
+                $($( self.$lm() == other.$lm() && )*)?
+                ((self.theme.is_none() && other.theme.is_none()) || self.live_theme() == other.live_theme())
             }
         }
     };

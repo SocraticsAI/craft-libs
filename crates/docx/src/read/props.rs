@@ -632,7 +632,7 @@ pub fn margins(e: &El) -> [f32; 4] {
 }
 
 /// Word's own cell margins (the Normal Table style): 0.08" left and right, none above or below.
-pub const WORD_CELL_MARGINS: [f32; 4] = [0.0, 5.4, 0.0, 5.4];
+pub use craft_wordmodel::styles::WORD_CELL_MARGINS;
 
 /// A table's `w:tblCellMar` over the margins it would have without one (its
 /// style's, else Word's). A side the element leaves out keeps the underlying margin, as in Word:

@@ -1,3 +1,4 @@
+// Modified by Socratics, 2026: partial row cell margins. See MODIFICATIONS.md.
 use super::toc::written_toc_span;
 use super::{Block, Blocks, CharProps, MAX_DEPTH, PartRels, Table, W, Writer, tblpr, tcpr, trpr, twips};
 
@@ -113,7 +114,7 @@ impl Writer<'_> {
             }
             w.open("w:tr", &[]);
             let chg = r.props.fmt_change.as_ref().map(|c| self.change_attrs(c.rev));
-            trpr(w, &r.props, chg.as_ref());
+            trpr(w, &r.props, chg.as_ref(), t.props.style.as_deref());
             let mut open_cells = 0u32;
             for c in &r.cells {
                 for ctl in &c.controls.open {

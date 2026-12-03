@@ -656,8 +656,8 @@ fn tblpr_inner(w: &mut W, t: &TableProps) {
     if t.fixed {
         w.empty("w:tblLayout", &[("w:type", "fixed")]);
     }
-    match (&t.cell_margins, t.partial_cell_margins.and_then(|p| p.sides_for(t.cell_margins))) {
-        // Only the sides the file gave, while the margins are still those read.
+    match (&t.cell_margins, t.live_partial_cell_margins()) {
+        // Only the sides the file gave, while the margins and style are still those read.
         (Some(_), Some(sides)) => margin_sides(w, "w:tblCellMar", &sides),
         (Some(m), None) => margins(w, "w:tblCellMar", m),
         (None, _) => {}
@@ -674,9 +674,10 @@ fn tblpr_inner(w: &mut W, t: &TableProps) {
 }
 
 /// `w:trPr` (when the row has any), with a tracked change last as for [`tblpr`].
-pub fn trpr(w: &mut W, r: &RowProps, change: Option<&ChangeAttrs>) {
+/// `table_style` is the table's style.
+pub fn trpr(w: &mut W, r: &RowProps, change: Option<&ChangeAttrs>, table_style: Option<&str>) {
     if let Some(x) = &r.exceptions {
-        tblprex(w, x);
+        tblprex(w, x, table_style);
     }
     let change = change.zip(r.fmt_change.as_ref());
     let gaps = r.grid_before > 0 || r.grid_after > 0 || r.w_before.is_some() || r.w_after.is_some();
@@ -692,7 +693,8 @@ pub fn trpr(w: &mut W, r: &RowProps, change: Option<&ChangeAttrs>) {
 }
 
 /// `w:tblPrEx`: only the properties the row overrides (it takes no style, float or look).
-fn tblprex(w: &mut W, t: &TableProps) {
+/// `table_style` is the table's style, which the margins inherit from.
+fn tblprex(w: &mut W, t: &TableProps, table_style: Option<&str>) {
     w.open("w:tblPrEx", &[]);
     if let Some(p) = t.width_pct {
         w.empty("w:tblW", &[("w:w", &n(round(p.clamp(0.0, 1000.0) * 50.0))), ("w:type", "pct")]);
@@ -715,8 +717,9 @@ fn tblprex(w: &mut W, t: &TableProps) {
     if t.fixed {
         w.empty("w:tblLayout", &[("w:type", "fixed")]);
     }
-    match (&t.cell_margins, t.partial_cell_margins.and_then(|p| p.sides_for(t.cell_margins))) {
-        // Only the sides the file gave, while the margins are still those read.
+    match (&t.cell_margins, t.partial_cell_margins.as_ref().and_then(|p| p.sides_for(t.cell_margins, table_style))) {
+        // Only the sides the file gave, while the margins and the table's style are still those
+        // read.
         (Some(_), Some(sides)) => margin_sides(w, "w:tblCellMar", &sides),
         (Some(m), None) => margins(w, "w:tblCellMar", m),
         (None, _) => {}

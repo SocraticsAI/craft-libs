@@ -351,7 +351,7 @@ impl Reader<'_> {
             // 0.08" left and right, or none in a file with no default table style.
             if let Some(m) = p.child("w:tblCellMar") {
                 let base = self.table_margin_base(table.props.style.as_deref());
-                (table.props.cell_margins, table.props.partial_cell_margins) = table_margins(m, base);
+                (table.props.cell_margins, table.props.partial_cell_margins) = table_margins(m, base, table.props.style.as_deref());
             }
             if let Some(ch) = p.child("w:tblPrChange") {
                 let mut old = ch
@@ -360,7 +360,7 @@ impl Reader<'_> {
                         let mut props = self.pc.tblpr(o);
                         if let Some(m) = o.child("w:tblCellMar") {
                             let base = self.table_margin_base(props.style.as_deref());
-                            (props.cell_margins, props.partial_cell_margins) = table_margins(m, base);
+                            (props.cell_margins, props.partial_cell_margins) = table_margins(m, base, props.style.as_deref());
                         }
                         props
                     })
@@ -382,7 +382,15 @@ impl Reader<'_> {
         collect(t, "w:tr", &mut rows, &mut Vec::new(), 0);
         for (tr, row_controls) in rows.into_iter().take(MAX_ROWS) {
             let mut row = Row { props: tr.child("w:trPr").map(trpr).unwrap_or_default(), cells: Vec::new(), controls: row_controls };
-            row.props.exceptions = tr.child("w:tblPrEx").map(|e| Box::new(self.pc.tblpr(e)));
+            row.props.exceptions = tr.child("w:tblPrEx").map(|e| {
+                let mut ex = self.pc.tblpr(e);
+                // Sides the row's `w:tblCellMar` leaves out keep the table's margins.
+                if let Some(m) = e.child("w:tblCellMar") {
+                    let base = table.props.cell_margins.unwrap_or_else(|| self.table_margin_base(table.props.style.as_deref()));
+                    (ex.cell_margins, ex.partial_cell_margins) = table_margins(m, base, table.props.style.as_deref());
+                }
+                Box::new(ex)
+            });
             if let Some(ch) = tr.child("w:trPr").and_then(|p| p.child("w:trPrChange")) {
                 let old = ch.child("w:trPr").map(trpr).unwrap_or_default();
                 row.props.fmt_change = PropChange::boxed(self.revision(RevisionKind::Format, ch), old);
@@ -438,11 +446,16 @@ impl Reader<'_> {
     }
 }
 
-/// A table's `w:tblCellMar` over `base` (the margins it would have without one): its margins, and
-/// when it leaves sides out, the sides it gives, for writing it back as it was.
-fn table_margins(m: &El, base: [f32; 4]) -> (Option<[f32; 4]>, Option<craft_wordmodel::props::PartialCellMargins>) {
+/// A table's (or a row's) `w:tblCellMar` over `base` (the margins it would have without one,
+/// from table style `style`): its margins, and when it leaves sides out, the sides it gives, for
+/// writing it back as it was.
+fn table_margins(m: &El, base: [f32; 4], style: Option<&str>) -> (Option<[f32; 4]>, Option<craft_wordmodel::props::PartialCellMargins>) {
     let margins = crate::read::props::margins_over(m, base);
     let sides = crate::read::props::margin_sides(m);
-    let partial = (!sides.iter().all(Option::is_some)).then_some(craft_wordmodel::props::PartialCellMargins { sides, read: margins });
+    let partial = (!sides.iter().all(Option::is_some)).then(|| craft_wordmodel::props::PartialCellMargins {
+        sides,
+        read: margins,
+        style: style.map(str::to_string),
+    });
     (Some(margins), partial)
 }

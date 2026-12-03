@@ -223,6 +223,7 @@ impl Reader<'_> {
             }
         }
         self.no_default_table_style = !self.has_default_table_style(&root);
+        sheet.no_default_table_style = self.no_default_table_style;
         // Styles that give only a list level take the list from the style they are based on
         // (Heading 3: level 3 of Heading 2's outline list).
         let fixed: Vec<Option<craft_wordmodel::props::NumRef>> = sheet

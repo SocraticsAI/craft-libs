@@ -340,17 +340,23 @@ impl TableStyleParts {
         self.col_band_size = patch.col_band_size.or(self.col_band_size);
         self.band_chr.overlay(&patch.band_chr);
         self.fill = patch.fill.or(self.fill);
-        self.cell_margins = match (patch.cell_margins, patch.cell_margin_sides) {
-            (Some(m), _) => Some(m),
-            // The sides a partial `w:tblCellMar` gives over the based-on style's (Word's 0.08" left
-            // and right, none above or below, under a style without any); one giving none changes
-            // nothing.
-            (None, Some(sides)) if sides.iter().any(Option::is_some) => {
-                let base = self.cell_margins.unwrap_or(WORD_CELL_MARGINS);
-                Some(std::array::from_fn(|i| sides[i].unwrap_or(base[i])))
-            }
-            _ => self.cell_margins,
-        };
+        match (patch.cell_margins, patch.cell_margin_sides) {
+            (Some(m), _) => (self.cell_margins, self.cell_margin_sides) = (Some(m), None),
+            // The sides a partial `w:tblCellMar` gives over the based-on style's margins; with
+            // none yet, the sides gathered so far ([`StyleSheet::table_style`] fills the rest).
+            // One giving none changes nothing.
+            (None, Some(sides)) => match self.cell_margins {
+                Some(base) => self.cell_margins = Some(std::array::from_fn(|i| sides[i].unwrap_or(base[i]))),
+                None if sides.iter().any(Option::is_some) => {
+                    let gathered = self.cell_margin_sides.get_or_insert([None; 4]);
+                    for (g, s) in gathered.iter_mut().zip(sides) {
+                        *g = s.or(*g);
+                    }
+                }
+                None => {}
+            },
+            (None, None) => {}
+        }
         self.header_fill = patch.header_fill.or(self.header_fill);
         self.header_chr.overlay(&patch.header_chr);
         self.band_fill = patch.band_fill.or(self.band_fill);
@@ -512,6 +518,11 @@ pub struct StyleSheet {
     /// gallery, priority, visibility), as XML, written back as is.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub latent_styles: Option<String>,
+    /// The file has no default table style: Word gives a table none of the cell margins its
+    /// table styles leave unset, rather than its own 0.08" left and right
+    /// ([`StyleSheet::table_style`]).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub no_default_table_style: bool,
 }
 
 impl Default for StyleSheet {
@@ -544,6 +555,7 @@ impl StyleSheet {
             default_para_present: true,
             styles: Vec::new(),
             latent_styles: None,
+            no_default_table_style: false,
         }
     }
 
@@ -561,6 +573,7 @@ impl StyleSheet {
             default_para_present: true,
             styles: Vec::new(),
             latent_styles: None,
+            no_default_table_style: false,
         };
         let mut add = |st: Style| s.styles.push(st);
         add(Style { id: "Normal".into(), name: "Normal".into(), priority: Some(0), quick: true, ..p_style() });
@@ -848,6 +861,12 @@ impl StyleSheet {
             if let Some(t) = &s.table {
                 out.parts.overlay(t);
             }
+        }
+        // Sides no style in the chain gives: Word's (none in a file without a default table
+        // style, as the reader reads a table's own).
+        if let (None, Some(sides)) = (out.parts.cell_margins, out.parts.cell_margin_sides) {
+            let base = if self.no_default_table_style { [0.0; 4] } else { WORD_CELL_MARGINS };
+            out.parts.cell_margins = Some(std::array::from_fn(|i| sides[i].unwrap_or(base[i])));
         }
         out.para.style = None;
         out.chr.style = None;
