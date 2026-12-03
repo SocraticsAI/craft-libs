@@ -1,3 +1,4 @@
+// Modified by Socratics, 2026: theme references written back. See MODIFICATIONS.md.
 use super::{LineNumberRestart, NoteProps, PartRels, SectionProps, SectionStart, W, Writer, borders, n, open_change, twips};
 
 impl Writer<'_> {
@@ -89,7 +90,7 @@ fn sectpr_body(w: &mut W, s: &SectionProps) {
         );
         paper_source(w, s);
         if let Some(b) = &s.page_borders {
-            borders(w, "w:pgBorders", b, None, &[("w:offsetFrom", "text")]);
+            borders(w, "w:pgBorders", b, None, &[("w:offsetFrom", "text")], None);
         }
         if let Some(l) = &s.line_numbers {
             let restart = match l.restart {

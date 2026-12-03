@@ -1,9 +1,10 @@
+// Modified by Socratics, 2026: theme references kept for writing back. See MODIFICATIONS.md.
 use super::{
     AbstractNum, DocxError, El, Level, LevelSuffix, Num, NumFormat, PartFormat, Reader, RevisionKind, Style, StyleKind, StyleSheet, TablePart,
     TableStyleParts, VAlign, flag, int, props, tw, u32_of,
 };
 use crate::units::tw_i16;
-use craft_wordmodel::props::PropChange;
+use craft_wordmodel::props::{PropChange, TextColor, ThemeRefs};
 use std::sync::Arc;
 
 fn numbering_level_index(value: Option<&str>) -> Option<usize> {
@@ -277,11 +278,15 @@ impl Reader<'_> {
     /// applies to every cell, so its paragraph and run properties go to the style's own (`st`).
     fn table_style_parts(&self, s: &El, st: &mut Style) -> TableStyleParts {
         let mut t = TableStyleParts::default();
+        // The theme colours of the cell shading and borders, kept per part for writing back.
+        let mut whole = ThemeRefs::default();
         if let Some(tp) = s.child("w:tblPr") {
             if let Some(b) = tp.child("w:tblBorders") {
                 t.borders = Some(self.pc.borders(b));
+                whole.borders = self.pc.border_refs(b);
             }
             t.fill = tp.child("w:shd").and_then(|e| self.pc.shd_fill(e));
+            whole.shading = tp.child("w:shd").and_then(|e| props::theme_ref(e, props::FILL_ATTRS, "w:fill", t.fill.map(TextColor::Rgb)));
             t.cell_margins = tp.child("w:tblCellMar").map(props::margins);
             t.band_size = tp.child_val("w:tblStyleRowBandSize").and_then(u32_of).map(|n| n.min(1000));
             t.col_band_size = tp.child_val("w:tblStyleColBandSize").and_then(u32_of).map(|n| n.min(1000));
@@ -301,6 +306,11 @@ impl Reader<'_> {
                     _ => VAlign::Top,
                 }),
             };
+            let refs = ThemeRefs {
+                shading: tc.and_then(|p| p.child("w:shd")).and_then(|e| props::theme_ref(e, props::FILL_ATTRS, "w:fill", f.fill.map(TextColor::Rgb))),
+                borders: tc.and_then(|p| p.child("w:tcBorders")).map(|b| self.pc.border_refs(b)).unwrap_or_default(),
+                ..ThemeRefs::default()
+            };
             if part == TablePart::WholeTable {
                 // The whole table's paragraph and run properties are the style's own; its
                 // borders the table borders.
@@ -310,16 +320,24 @@ impl Reader<'_> {
                 st.chr.overlay(&f.chr);
                 if f.fill.is_some() {
                     t.fill = f.fill;
+                    whole.shading = refs.shading;
                 }
                 if let Some(b) = c.child("w:tblPr").and_then(|p| p.child("w:tblBorders")) {
                     t.borders = Some(self.pc.borders(b));
+                    whole.borders = self.pc.border_refs(b);
                 }
                 if f.v_align.is_some() {
                     t.regions.insert(part, PartFormat { v_align: f.v_align, ..PartFormat::default() });
                 }
             } else {
                 t.set_part(part, f);
+                if !refs.is_empty() {
+                    t.theme.insert(part, refs);
+                }
             }
+        }
+        if !whole.is_empty() {
+            t.theme.insert(TablePart::WholeTable, whole);
         }
         t
     }

@@ -1,5 +1,7 @@
+// Modified by Socratics, 2026: theme references kept for writing back. See MODIFICATIONS.md.
 use super::color::{Rgb, TextColor};
 use super::para_props::Border;
+use super::theme_refs::{ThemeRefs, minus_theme, overlay_theme};
 use super::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
@@ -363,6 +365,10 @@ pub struct CharProps {
     /// Tracked formatting change (`w:rPrChange`): the formatting before it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fmt_change: Option<Box<PropChange<CharProps>>>,
+    /// Theme fonts and colours the file named for the values above, kept for writing back
+    /// (never drawn; see [`ThemeRefs`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub theme: Option<Box<ThemeRefs>>,
 }
 
 /// East Asian typography settings of a run (ISO/IEC 29500-1 §17.3.2.10, `w:eastAsianLayout`):
@@ -500,6 +506,7 @@ impl CharProps {
         self.minus_run_visibility(base);
         self.minus_script_style(base);
         self.minus_document_marks(base);
+        minus_theme(&mut self.theme, base.theme.as_deref());
         self
     }
 
@@ -525,6 +532,20 @@ impl CharProps {
     /// Plain and complex-script properties inherit independently. Commands that intend to
     /// format both scripts must set both values explicitly.
     pub fn overlay(&mut self, patch: &CharProps) {
+        // Before the values: which of them the patch sets.
+        let set = [
+            patch.font.is_some(),
+            patch.font_ea.is_some(),
+            patch.font_cs.is_some(),
+            patch.color.is_some(),
+            patch.underline_color.is_some(),
+            patch.shading.is_some(),
+            patch.border.is_some(),
+            false,
+        ];
+        if set.contains(&true) || patch.theme.is_some() {
+            overlay_theme(&mut self.theme, patch.theme.as_deref(), set);
+        }
         self.overlay_text_style(patch);
         self.overlay_run_visibility(patch);
         self.overlay_script_style(patch);

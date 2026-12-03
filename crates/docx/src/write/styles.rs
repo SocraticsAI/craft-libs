@@ -1,3 +1,4 @@
+// Modified by Socratics, 2026: theme references written back. See MODIFICATIONS.md.
 use super::{Level, LevelSuffix, ParaProps, Style, StyleKind, TablePart, VAlign, W, Writer, props, xml};
 use crate::write::props::open_change;
 use craft_wordmodel::Document;
@@ -123,7 +124,7 @@ fn style_xml(wr: &mut Writer<'_>, w: &mut W, st: &Style, flagged: &[StyleKind]) 
                 w.val("w:tblStyleColBandSize", &n.min(1000).to_string());
             }
             if let Some(b) = &t.borders {
-                props::borders(w, "w:tblBorders", b, Some("w:insideH"), &[]);
+                props::borders(w, "w:tblBorders", b, Some("w:insideH"), &[], t.theme.get(&TablePart::WholeTable).map(|r| &r.borders));
             }
             if let Some(m) = &t.cell_margins {
                 props::margins(w, "w:tblCellMar", m);
@@ -156,11 +157,12 @@ fn style_xml(wr: &mut Writer<'_>, w: &mut W, st: &Style, flagged: &[StyleKind]) 
             }
             if has_tc {
                 w.open("w:tcPr", &[]);
+                let theme = t.theme.get(&part);
                 if let Some(bs) = borders {
-                    props::borders(w, "w:tcBorders", &bs, Some("w:insideH"), &[]);
+                    props::borders(w, "w:tcBorders", &bs, Some("w:insideH"), &[], theme.map(|r| &r.borders));
                 }
                 if let Some(c) = f.fill {
-                    w.empty("w:shd", &[("w:val", "clear"), ("w:color", "auto"), ("w:fill", &c.hex())]);
+                    props::shd_el(w, c, theme.and_then(|r| r.shading.as_ref()));
                 }
                 if let Some(v) = f.v_align {
                     w.val(

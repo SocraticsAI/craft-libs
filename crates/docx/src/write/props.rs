@@ -1,9 +1,11 @@
+// Modified by Socratics, 2026: theme references written back. See MODIFICATIONS.md.
 //! Property writers, in ECMA-376 schema element order.
 
 use craft_wordmodel::props::{
     Align, Border, BorderStyle, Borders, CellProps, CharProps, EastAsianLayout, HeightRule, Highlight, Kashida, LineSpacing, ParaProps, RowProps,
     TabAlign, TabLeader, TableFloat, TableLook, TableProps, TextColor, VAlign, VMerge, VertAlign,
 };
+use craft_wordmodel::props::{BorderThemeRefs, Rgb, ThemeColorRef, ThemeRefs};
 
 use crate::units::{n, twips};
 use crate::xml::W;
@@ -13,6 +15,99 @@ fn toggle(w: &mut W, name: &str, v: Option<bool>) {
         Some(true) => w.empty(name, &[]),
         Some(false) => w.val(name, "0"),
         None => {}
+    }
+}
+
+/// The theme colour, tint and shade attributes of `w:color`, `w:u` and borders.
+const COLOR_ATTRS: [&str; 3] = ["w:themeColor", "w:themeTint", "w:themeShade"];
+/// The same for shading's fill (`w:shd`).
+const FILL_ATTRS: [&str; 3] = ["w:themeFill", "w:themeFillTint", "w:themeFillShade"];
+
+/// The attributes of a theme colour reference (`names`: colour, tint, shade).
+fn theme_attrs(r: &ThemeColorRef, names: [&'static str; 3]) -> Vec<(&'static str, String)> {
+    let [slot, tint, shade] = names;
+    let mut a = vec![(slot, r.slot.ooxml().to_string())];
+    if let Some(t) = r.tint {
+        a.push((tint, format!("{t:02X}")));
+    }
+    if let Some(s) = r.shade {
+        a.push((shade, format!("{s:02X}")));
+    }
+    a
+}
+
+/// A colour as an attribute value.
+fn color_val(c: TextColor) -> String {
+    match c {
+        TextColor::Auto => "auto".into(),
+        TextColor::Rgb(rgb) => rgb.hex(),
+    }
+}
+
+/// Write an empty element from owned attribute values.
+fn empty_owned(w: &mut W, name: &str, attrs: &[(&str, String)]) {
+    let refs: Vec<(&str, &str)> = attrs.iter().map(|(k, v)| (*k, v.as_str())).collect();
+    w.empty(name, &refs);
+}
+
+/// `w:shd` with a solid fill, and the theme fill the file named for it while it still holds.
+pub(crate) fn shd_el(w: &mut W, fill: Rgb, theme: Option<&ThemeColorRef>) {
+    match theme.filter(|r| r.holds_rgb(Some(fill))) {
+        Some(r) => {
+            let mut a = vec![("w:val", "clear".to_string()), ("w:color", "auto".to_string())];
+            a.push(("w:fill", r.fixed_or_read().map_or_else(|| fill.hex(), color_val)));
+            a.extend(theme_attrs(r, FILL_ATTRS));
+            empty_owned(w, "w:shd", &a);
+        }
+        None => w.empty("w:shd", &[("w:val", "clear"), ("w:color", "auto"), ("w:fill", &fill.hex())]),
+    }
+}
+
+/// `w:rFonts`: the fonts `c` sets, with the theme slots the file named for them while each still
+/// holds (the fixed fonts beside a Latin slot as read).
+fn rfonts(w: &mut W, c: &CharProps) {
+    let theme = c.theme.as_deref();
+    let latin = theme.and_then(|t| t.font.as_ref()).filter(|r| r.holds(c.font.as_deref()));
+    let ea = theme.and_then(|t| t.font_ea.as_ref()).filter(|r| r.holds(c.font_ea.as_deref()));
+    let cs = theme.and_then(|t| t.font_cs.as_ref()).filter(|r| r.holds(c.font_cs.as_deref()));
+    let mut fonts: Vec<(&str, &str)> = Vec::new();
+    match latin {
+        Some(l) => {
+            if let Some(f) = &l.ascii {
+                fonts.push(("w:ascii", f));
+            }
+            if let Some(f) = &l.h_ansi {
+                fonts.push(("w:hAnsi", f));
+            }
+        }
+        None => {
+            if let Some(f) = &c.font {
+                fonts.extend([("w:ascii", f.as_str()), ("w:hAnsi", f.as_str())]);
+            }
+        }
+    }
+    if let Some(ea) = &c.font_ea {
+        fonts.push(("w:eastAsia", ea));
+    }
+    if let Some(cs) = &c.font_cs {
+        fonts.push(("w:cs", cs));
+    }
+    if let Some(l) = latin {
+        if let Some(t) = l.ascii_theme {
+            fonts.push(("w:asciiTheme", t.ooxml()));
+        }
+        if let Some(t) = l.h_ansi_theme {
+            fonts.push(("w:hAnsiTheme", t.ooxml()));
+        }
+    }
+    if let Some(r) = ea {
+        fonts.push(("w:eastAsiaTheme", r.theme.ooxml()));
+    }
+    if let Some(r) = cs {
+        fonts.push(("w:cstheme", r.theme.ooxml()));
+    }
+    if !fonts.is_empty() {
+        w.empty("w:rFonts", &fonts);
     }
 }
 
@@ -27,19 +122,8 @@ pub fn rpr_inner(w: &mut W, c: &CharProps) {
         w.val("w:rStyle", s);
     }
     // Emit only explicit properties so absent values keep inheriting from the style chain.
-    let mut fonts: Vec<(&str, &str)> = Vec::new();
-    if let Some(f) = &c.font {
-        fonts.extend([("w:ascii", f.as_str()), ("w:hAnsi", f.as_str())]);
-    }
-    if let Some(ea) = &c.font_ea {
-        fonts.push(("w:eastAsia", ea));
-    }
-    if let Some(cs) = &c.font_cs {
-        fonts.push(("w:cs", cs));
-    }
-    if !fonts.is_empty() {
-        w.empty("w:rFonts", &fonts);
-    }
+    rfonts(w, c);
+    let theme = c.theme.as_deref();
     toggle(w, "w:b", c.bold);
     toggle(w, "w:bCs", c.bold_cs);
     toggle(w, "w:i", c.italic);
@@ -56,10 +140,16 @@ pub fn rpr_inner(w: &mut W, c: &CharProps) {
     toggle(w, "w:snapToGrid", c.snap_to_grid);
     toggle(w, "w:vanish", c.hidden);
     toggle(w, "w:webHidden", c.web_hidden);
-    match c.color {
-        Some(TextColor::Auto) => w.val("w:color", "auto"),
-        Some(TextColor::Rgb(rgb)) => w.val("w:color", &rgb.hex()),
-        None => {}
+    match (theme.and_then(|t| t.color).filter(|r| r.holds(c.color)), c.color) {
+        // The theme colour the file named, with the fixed colour beside it as read.
+        (Some(r), _) => {
+            let mut a: Vec<(&str, String)> = r.fixed_or_read().map(|v| ("w:val", color_val(v))).into_iter().collect();
+            a.extend(theme_attrs(&r, COLOR_ATTRS));
+            empty_owned(w, "w:color", &a);
+        }
+        (None, Some(TextColor::Auto)) => w.val("w:color", "auto"),
+        (None, Some(TextColor::Rgb(rgb))) => w.val("w:color", &rgb.hex()),
+        (None, None) => {}
     }
     if let Some(s) = c.spacing {
         w.val("w:spacing", &twips(s.clamp(-1584.0, 1584.0)));
@@ -83,18 +173,26 @@ pub fn rpr_inner(w: &mut W, c: &CharProps) {
     if let Some(h) = c.highlight {
         w.val("w:highlight", if h == Highlight::None { "none" } else { h.ooxml() });
     }
-    match (c.underline, c.underline_color) {
-        (Some(u), Some(col)) => w.empty("w:u", &[("w:val", u.ooxml()), ("w:color", &col.hex())]),
-        (Some(u), None) => w.val("w:u", u.ooxml()),
+    let underline_theme = theme.and_then(|t| t.underline).filter(|r| c.underline_color.is_some() && r.holds_rgb(c.underline_color));
+    match (c.underline, c.underline_color, underline_theme) {
+        // The theme colour the file named, with the fixed colour beside it as read.
+        (u, Some(col), Some(r)) => {
+            let mut a: Vec<(&str, String)> = u.map(|u| ("w:val", u.ooxml().to_string())).into_iter().collect();
+            a.push(("w:color", r.fixed_or_read().map_or_else(|| col.hex(), color_val)));
+            a.extend(theme_attrs(&r, COLOR_ATTRS));
+            empty_owned(w, "w:u", &a);
+        }
+        (Some(u), Some(col), _) => w.empty("w:u", &[("w:val", u.ooxml()), ("w:color", &col.hex())]),
+        (Some(u), None, _) => w.val("w:u", u.ooxml()),
         // A colour-only w:u, as read: keep it without inventing an underline
-        (None, Some(col)) => w.empty("w:u", &[("w:color", &col.hex())]),
-        (None, None) => {}
+        (None, Some(col), _) => w.empty("w:u", &[("w:color", &col.hex())]),
+        (None, None, _) => {}
     }
     if let Some(b) = &c.border {
-        border_el(w, "w:bdr", b);
+        border_el(w, "w:bdr", b, theme.and_then(|t| t.border.as_ref()));
     }
     if let Some(s) = c.shading {
-        w.empty("w:shd", &[("w:val", "clear"), ("w:color", "auto"), ("w:fill", &s.hex())]);
+        shd_el(w, s, theme.and_then(|t| t.shading.as_ref()));
     }
     if let Some(v) = c.vert_align {
         w.val(
@@ -217,41 +315,60 @@ pub fn tab_leader(l: TabLeader) -> &'static str {
     }
 }
 
-fn border_el(w: &mut W, name: &str, b: &Border) {
+/// One border, with the theme colour the file named for it while it still holds.
+fn border_el(w: &mut W, name: &str, b: &Border, theme: Option<&ThemeColorRef>) {
     let sz = n(round(b.width.clamp(0.0, 12.0) * 8.0));
     let space = n(round(b.space.clamp(0.0, 31.0)));
-    let color = b.color.map(|c| c.hex()).unwrap_or_else(|| "auto".into());
+    let theme = theme.filter(|r| r.holds_rgb(b.color));
+    let color = match theme.and_then(ThemeColorRef::fixed_or_read) {
+        Some(c) => color_val(c),
+        None => b.color.map(|c| c.hex()).unwrap_or_else(|| "auto".into()),
+    };
     let style = if b.style == BorderStyle::None { "nil" } else { b.style.ooxml() };
-    w.empty(name, &[("w:val", style), ("w:sz", &sz), ("w:space", &space), ("w:color", &color)]);
+    let mut a = vec![("w:val", style.to_string()), ("w:sz", sz), ("w:space", space), ("w:color", color)];
+    if let Some(r) = theme {
+        a.extend(theme_attrs(r, COLOR_ATTRS));
+    }
+    empty_owned(w, name, &a);
 }
 
 /// Borders element. `inner` names the between/insideH element (`w:between` for paragraphs,
 /// `w:insideH` for tables/cells; `None` for page borders).
-pub fn borders(w: &mut W, tag: &str, b: &Borders, inner: Option<&str>, extra: &[(&str, &str)]) {
+/// `theme` are the theme colours the file named for the borders.
+pub fn borders(w: &mut W, tag: &str, b: &Borders, inner: Option<&str>, extra: &[(&str, &str)], theme: Option<&BorderThemeRefs>) {
+    let side = |f: fn(&BorderThemeRefs) -> Option<ThemeColorRef>| theme.and_then(f);
     w.open(tag, extra);
     if let Some(x) = &b.top {
-        border_el(w, "w:top", x);
+        border_el(w, "w:top", x, side(|t| t.top).as_ref());
     }
     if let Some(x) = &b.left {
-        border_el(w, "w:left", x);
+        border_el(w, "w:left", x, side(|t| t.left).as_ref());
     }
     if let Some(x) = &b.bottom {
-        border_el(w, "w:bottom", x);
+        border_el(w, "w:bottom", x, side(|t| t.bottom).as_ref());
     }
     if let Some(x) = &b.right {
-        border_el(w, "w:right", x);
+        border_el(w, "w:right", x, side(|t| t.right).as_ref());
     }
     if let Some(name) = inner {
         if let Some(x) = &b.between {
-            border_el(w, name, x);
+            border_el(w, name, x, side(|t| t.between).as_ref());
         }
         if name == "w:insideH"
             && let Some(x) = &b.inside_v
         {
-            border_el(w, "w:insideV", x);
+            border_el(w, "w:insideV", x, side(|t| t.inside_v).as_ref());
         }
     }
     w.close(tag);
+}
+
+/// The theme colours `theme` names for borders and shading.
+fn border_refs(theme: &Option<Box<ThemeRefs>>) -> Option<&BorderThemeRefs> {
+    theme.as_deref().map(|t| &t.borders)
+}
+fn shading_ref(theme: &Option<Box<ThemeRefs>>) -> Option<&ThemeColorRef> {
+    theme.as_deref().and_then(|t| t.shading.as_ref())
 }
 
 /// `w:pPr` content except the paragraph mark `w:rPr` and `w:sectPr`, which the caller appends.
@@ -280,10 +397,10 @@ pub fn ppr_inner(w: &mut W, p: &ParaProps, framed: bool, num_change: Option<&Cha
     }
     toggle(w, "w:suppressLineNumbers", p.suppress_line_numbers);
     if let Some(b) = &p.borders {
-        borders(w, "w:pBdr", b, Some("w:between"), &[]);
+        borders(w, "w:pBdr", b, Some("w:between"), &[], border_refs(&p.theme));
     }
     if let Some(s) = p.shading {
-        w.empty("w:shd", &[("w:val", "clear"), ("w:color", "auto"), ("w:fill", &s.hex())]);
+        shd_el(w, s, shading_ref(&p.theme));
     }
     write_tabs(w, p);
     write_text_flow(w, p);
@@ -537,10 +654,10 @@ fn tblpr_inner(w: &mut W, t: &TableProps) {
         w.empty("w:tblInd", &[("w:w", &twips(i)), ("w:type", "dxa")]);
     }
     if let Some(b) = &t.borders {
-        borders(w, "w:tblBorders", b, Some("w:insideH"), &[]);
+        borders(w, "w:tblBorders", b, Some("w:insideH"), &[], border_refs(&t.theme));
     }
     if let Some(s) = t.shading {
-        w.empty("w:shd", &[("w:val", "clear"), ("w:color", "auto"), ("w:fill", &s.hex())]);
+        shd_el(w, s, shading_ref(&t.theme));
     }
     if t.fixed {
         w.empty("w:tblLayout", &[("w:type", "fixed")]);
@@ -592,10 +709,10 @@ fn tblprex(w: &mut W, t: &TableProps) {
         w.empty("w:tblInd", &[("w:w", &twips(i)), ("w:type", "dxa")]);
     }
     if let Some(b) = &t.borders {
-        borders(w, "w:tblBorders", b, Some("w:insideH"), &[]);
+        borders(w, "w:tblBorders", b, Some("w:insideH"), &[], border_refs(&t.theme));
     }
     if let Some(s) = t.shading {
-        w.empty("w:shd", &[("w:val", "clear"), ("w:color", "auto"), ("w:fill", &s.hex())]);
+        shd_el(w, s, shading_ref(&t.theme));
     }
     if t.fixed {
         w.empty("w:tblLayout", &[("w:type", "fixed")]);
@@ -660,10 +777,10 @@ fn tcpr_inner(w: &mut W, c: &CellProps) {
         VMerge::None => {}
     }
     if let Some(b) = &c.borders {
-        borders(w, "w:tcBorders", b, Some("w:insideH"), &[]);
+        borders(w, "w:tcBorders", b, Some("w:insideH"), &[], border_refs(&c.theme));
     }
     if let Some(s) = c.shading {
-        w.empty("w:shd", &[("w:val", "clear"), ("w:color", "auto"), ("w:fill", &s.hex())]);
+        shd_el(w, s, shading_ref(&c.theme));
     }
     if c.no_wrap {
         w.empty("w:noWrap", &[]);

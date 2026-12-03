@@ -1,5 +1,7 @@
+// Modified by Socratics, 2026: theme references kept for writing back. See MODIFICATIONS.md.
 use super::char_props::{NumChange, PropChange};
 use super::color::Rgb;
+use super::theme_refs::{ThemeRefs, overlay_theme};
 use super::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
@@ -549,10 +551,18 @@ pub struct ParaProps {
     /// file (not laid out yet); Word sizes a line by it, so dropping it changes Word's pages.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub text_alignment: Option<TextAlignment>,
+    /// Theme colours the file named for the shading and borders, kept for writing back (never
+    /// drawn; see [`ThemeRefs`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub theme: Option<Box<ThemeRefs>>,
 }
 
 impl ParaProps {
     pub fn overlay(&mut self, patch: &ParaProps) {
+        let set = [false, false, false, false, false, patch.shading.is_some(), false, patch.borders.is_some()];
+        if set.contains(&true) || patch.theme.is_some() {
+            overlay_theme(&mut self.theme, patch.theme.as_deref(), set);
+        }
         self.overlay_layout(patch);
         self.overlay_pagination(patch);
         self.overlay_script_layout(patch);

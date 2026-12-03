@@ -1,6 +1,8 @@
+// Modified by Socratics, 2026: theme references kept for writing back. See MODIFICATIONS.md.
 use super::char_props::PropChange;
 use super::color::Rgb;
 use super::para_props::{Align, Borders};
+use super::theme_refs::ThemeRefs;
 use super::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
@@ -142,6 +144,10 @@ pub struct TableProps {
     /// column, banded columns.
     pub look: TableLook,
     pub shading: Option<Rgb>,
+    /// Theme colours the file named for the shading and borders, kept for writing back (never
+    /// drawn; see [`ThemeRefs`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub theme: Option<Box<ThemeRefs>>,
     /// Alternative text: the title (`w:tblCaption`).
     pub caption: Option<String>,
     /// Alternative text: the description (`w:tblDescription`).
@@ -278,6 +284,10 @@ pub struct CellProps {
     pub vmerge: VMerge,
     pub shading: Option<Rgb>,
     pub borders: Option<Borders>,
+    /// Theme colours the file named for the shading and borders, kept for writing back (never
+    /// drawn; see [`ThemeRefs`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub theme: Option<Box<ThemeRefs>>,
     /// Vertical alignment (`w:vAlign`); `None` follows the table style, else top. An explicit
     /// `Top` beats the style.
     #[serde(skip_serializing_if = "Option::is_none")]

@@ -1,3 +1,4 @@
+// Modified by Socratics, 2026: theme references kept for writing back. See MODIFICATIONS.md.
 //! Styles: paragraph, character, table and linked styles with `based on` chains, plus the
 //! built-in style set (our own values in the spirit of a modern word processor's defaults).
 
@@ -7,7 +8,7 @@ use std::collections::BTreeMap;
 
 use crate::props::{
     Align, Border, BorderStyle, Borders, CharProps, LineSpacing, ParaProps, PropChange, Rgb, TabAlign, TabLeader, TabStop, TableLook, TextColor,
-    Underline, VAlign,
+    ThemeRefs, Underline, VAlign,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
@@ -109,6 +110,11 @@ pub struct TableStyleParts {
     /// parts through [`TableStyleParts::part`] / [`TableStyleParts::set_part`].
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub regions: BTreeMap<TablePart, PartFormat>,
+    /// Theme colours the file named for each part's cell shading and borders (the whole
+    /// table's: the table borders and shading), kept for writing back (never drawn; see
+    /// [`ThemeRefs`]).
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub theme: BTreeMap<TablePart, ThemeRefs>,
 }
 
 /// A conditional formatting part of a table style (`w:tblStylePr/@w:type`, ECMA-376 §17.7.6).

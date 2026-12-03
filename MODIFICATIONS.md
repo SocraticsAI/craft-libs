@@ -1,0 +1,31 @@
+# Modifications by Socratics
+
+Each `socratics-93dac78c-N` tag of the [SocraticsAI/craft-libs](https://github.com/SocraticsAI/craft-libs) fork is
+craft-libs at commit `93dac78c` upstream ([storytold/craft-libs](https://github.com/storytold/craft-libs), Apache-2.0
+OR MIT), plus the changes below. Socratics builds its document editor (WordCraft) on these tags. Every file the
+changes touch carries a notice on its first line.
+
+## Changes
+
+1. **Theme fonts and colours written back** (2026). A DOCX that names theme fonts or colours (`w:asciiTheme`,
+   `w:hAnsiTheme`, `w:eastAsiaTheme`, `w:cstheme`, `w:themeColor`/`w:themeTint`/`w:themeShade`,
+   `w:themeFill`/`w:themeFillTint`/`w:themeFillShade`) keeps them on save: they were resolved to fixed fonts and
+   colours when read, so every Word-authored file lost them (docDefaults and the built-in styles carry them) and
+   `365F91` came back as `376092`.
+   - Model: `craft_wordmodel::props::ThemeRefs` (with `ThemeColorRef`, `ThemeColorSlot`, `ThemeFont`,
+     `LatinThemeFonts`, `ScriptThemeFont`, `BorderThemeRefs`) is kept in a new `theme` field on `CharProps`
+     (fonts, colour, underline colour, shading, `w:bdr`), `ParaProps`, `TableProps` and `CellProps` (shading
+     and borders), and per part in `TableStyleParts::theme` (cell shading and borders). Layout and drawing
+     still use the resolved values and never read these.
+   - Each reference holds the value the reader gave its property and the fixed value written beside it (`w:val`,
+     `w:color`, `w:fill`, `w:ascii`/`w:hAnsi`) as read. The writer writes it back, with that fixed value, only
+     while the property still has the value read, so an edit that sets the font or colour drops it.
+     `CharProps::overlay` and `ParaProps::overlay` drop it at once when a patch sets the value without a
+     reference of its own, and `CharProps::minus` drops the references the base has too.
+   - Read in `docx/src/read/props.rs` (`rpr`, `ppr`, `tblpr`, `tcpr`, the new `PropCtx::border_refs` and
+     `theme_ref`) and `docx/src/read/styles.rs` (table style parts); written in `docx/src/write/props.rs`
+     (`rpr_inner`'s `w:rFonts`, `w:color`, `w:u`, `w:bdr`, `w:shd`; `borders` takes the references) and
+     `docx/src/write/styles.rs`. Page borders and a shading pattern's own `w:themeColor` are not kept.
+   - Files: `crates/wordmodel/src/{props.rs,styles.rs,props/char_props.rs,props/para_props.rs,props/table_props.rs,props/theme_refs.rs}`,
+     `crates/docx/src/{read/props.rs,read/styles.rs,write/props.rs,write/styles.rs,write/story/section.rs}`,
+     `crates/docx/tests/it/{main.rs,roundtrip.rs,theme_refs.rs}`. Could be proposed upstream.

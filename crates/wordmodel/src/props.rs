@@ -1,3 +1,4 @@
+// Modified by Socratics, 2026: theme references kept for writing back. See MODIFICATIONS.md.
 //! Character, paragraph, table and cell properties.
 //!
 //! Every field is an `Option`: `None` means "inherit" (from the style chain, then document
@@ -21,6 +22,7 @@ mod char_props;
 mod color;
 mod para_props;
 mod table_props;
+mod theme_refs;
 
 pub use char_props::{
     CharProps, CombineBrackets, DEFAULT_FONT_SIZE, EastAsianLayout, EmphasisMark, Highlight, Ligatures, NumChange, PropChange, Underline, VertAlign,
@@ -34,6 +36,7 @@ pub use table_props::{
     CellPicture, CellProps, HeightRule, PictureRepeat, RowProps, TableFloat, TableLook, TableProps, TextDirection, TextVert, VAlign, VMerge,
     anchor_ooxml, valign_from_anchor,
 };
+pub use theme_refs::{BorderThemeRefs, LatinThemeFonts, ScriptThemeFont, ThemeColorRef, ThemeColorSlot, ThemeFont, ThemeRefs};
 
 #[cfg(test)]
 mod tests {
