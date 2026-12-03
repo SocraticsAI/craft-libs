@@ -25,6 +25,15 @@ fn styles() -> String {
         format!(
             r#"<w:style w:type="table" w:styleId="NoHdr"><w:name w:val="NoHdr"/><w:basedOn w:val="HdrShade"/><w:tcPr>{NIL}</w:tcPr><w:tblStylePr w:type="firstRow"><w:tcPr>{OFF}</w:tcPr></w:tblStylePr></w:style>"#
         ),
+        // A more specific style shading again over an off-switch higher in its chain.
+        r#"<w:style w:type="paragraph" w:styleId="ReShade"><w:name w:val="ReShade"/><w:basedOn w:val="Plain"/><w:rPr><w:shd w:val="clear" w:color="auto" w:fill="00FF00"/></w:rPr></w:style>"#.to_string(),
+        r#"<w:style w:type="table" w:styleId="HdrBack"><w:name w:val="HdrBack"/><w:basedOn w:val="NoHdr"/><w:tblStylePr w:type="firstRow"><w:tcPr><w:shd w:val="clear" w:color="auto" w:fill="00B050"/></w:tcPr></w:tblStylePr></w:style>"#.to_string(),
+        // The whole table's conditional format turning off its base's own cell shading.
+        format!(r#"<w:style w:type="table" w:styleId="WholeOff"><w:name w:val="WholeOff"/><w:basedOn w:val="HdrShade"/><w:tblStylePr w:type="wholeTable"><w:tcPr>{OFF}</w:tcPr></w:tblStylePr></w:style>"#),
+        // A conditional format's run properties turning off the style's run shading.
+        format!(
+            r#"<w:style w:type="table" w:styleId="CondRun"><w:name w:val="CondRun"/><w:rPr><w:shd w:val="clear" w:color="auto" w:fill="FFFF00"/></w:rPr><w:tblStylePr w:type="firstRow"><w:rPr>{OFF}</w:rPr></w:tblStylePr></w:style>"#
+        ),
     ]
     .concat()
 }
@@ -43,15 +52,20 @@ fn body() -> String {
         r#"<w:p><w:pPr><w:pStyle w:val="Plain"/></w:pPr><w:r><w:t>style unshaded</w:t></w:r></w:p>"#.to_string(),
         table("HdrShade", OFF, "cell unshaded"),
         table("NoHdr", "", "styles unshaded"),
+        table("CondRun", "", "conditional run unshaded"),
     ]
     .concat()
 }
 
 fn docx() -> Vec<u8> {
+    package(&styles(), &body())
+}
+
+fn package(styles: &str, body: &str) -> Vec<u8> {
     let root = r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>"#;
     let rels = r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>"#;
-    let document = format!(r#"<w:document xmlns:w="{W}"><w:body>{}<w:sectPr/></w:body></w:document>"#, body());
-    let styles = format!(r#"<w:styles xmlns:w="{W}">{}</w:styles>"#, styles());
+    let document = format!(r#"<w:document xmlns:w="{W}"><w:body>{body}<w:sectPr/></w:body></w:document>"#);
+    let styles = format!(r#"<w:styles xmlns:w="{W}">{styles}</w:styles>"#);
     let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
     for (name, xml) in [
         ("_rels/.rels", root.to_string()),
@@ -95,6 +109,9 @@ fn check(out: &[u8]) {
     let (own, cond) = no_hdr.split_at(no_hdr.find("<w:tblStylePr").expect("its conditional format stays"));
     assert!(own.contains(NIL), "{no_hdr}");
     assert!(cond.contains(r#"w:type="firstRow""#) && cond.contains(OFF), "{no_hdr}");
+    let cond_run = style_xml(&styles, "CondRun");
+    let cond_run = &cond_run[cond_run.find("<w:tblStylePr").expect("its conditional format stays")..];
+    assert!(cond_run.contains("<w:rPr>") && cond_run.contains(OFF), "{cond_run}");
 }
 
 #[test]
@@ -140,4 +157,44 @@ fn setting_shading_drops_the_off_switch() {
     let out = craft_docx::write(&doc).unwrap();
     let xml = before(&part(&out, "word/document.xml"), "<w:p>", "unhighlighted").to_string();
     assert!(xml.contains(r#"w:fill="010203""#) && !xml.contains(r#"w:fill="auto""#), "{xml}");
+}
+
+#[test]
+fn style_chains_turn_shading_off_and_on_again() {
+    let doc = craft_docx::read(&docx()).unwrap();
+    // RunShade shades, Plain turns it off, ReShade shades again.
+    assert_eq!(doc.styles.resolve_char(Some("Plain"), &CharProps::default()).shading, None);
+    assert_eq!(doc.styles.resolve_char(Some("ReShade"), &CharProps::default()).shading, Some(Rgb(0, 0xFF, 0)));
+    // HdrShade shades its header row, NoHdr turns it off, HdrBack shades it again.
+    let no_hdr = doc.styles.table_style("NoHdr").unwrap();
+    assert_eq!(no_hdr.parts.part(TablePart::FirstRow).fill, None, "no fill beside the off-switch");
+    let back = doc.styles.table_style("HdrBack").unwrap();
+    assert!(!back.parts.part_shading_off.contains_key(&TablePart::FirstRow), "the base's off-switch goes");
+    assert_eq!(back.parts.part(TablePart::FirstRow).fill, Some(Rgb(0, 0xB0, 0x50)));
+    // The whole table's format turned off: not the base's own cell shading either.
+    assert_eq!(doc.styles.table_style("WholeOff").unwrap().parts.fill, None);
+    // A conditional format's run properties turn off the style's run shading.
+    let cond = doc.styles.table_style("CondRun").unwrap();
+    assert_eq!(cond.chr.shading, Some(Rgb(0xFF, 0xFF, 0)));
+    let header_run = cond.chr.clone().overlaid(&cond.parts.part(TablePart::FirstRow).chr);
+    assert_eq!(header_run.shading, None);
+    assert!(header_run.live_shading_off().is_some());
+}
+
+#[test]
+fn unknown_attributes_and_patterns_are_not_written_into_an_off_switch() {
+    let styles = r#"<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:pPr><w:shd w:val="clear" w:color="auto" w:fill="EEEEEE"/></w:pPr></w:style>"#;
+    let body = r#"<w:p><w:r><w:rPr><w:shd xmlns:x="urn:example:unknown" w:val="clear" w:color="auto" w:fill="auto" x:tag="1"/></w:rPr><w:t>unknown</w:t></w:r></w:p><w:p><w:pPr><w:shd w:val="pct20" w:color="auto" w:fill="auto"/></w:pPr><w:r><w:t>pattern</w:t></w:r></w:p>"#;
+    let doc = craft_docx::read(&package(styles, body)).unwrap();
+    let paras: Vec<_> = doc.body.iter().filter_map(|b| b.as_para()).collect();
+    let off = paras[0].runs[0].props.shading_off.as_deref().expect("still an off-switch");
+    assert!(off.attrs.iter().all(|(k, _)| k.starts_with("w:")), "{off:?}");
+    // A pattern over an automatic fill is drawn in Word: not an off-switch (read as before).
+    assert_eq!(paras[1].props.shading_off, None);
+    assert_eq!(doc.styles.resolve_para(&paras[1].props).shading, Some(Rgb(0xEE, 0xEE, 0xEE)));
+    let out = craft_docx::write(&doc).unwrap();
+    let document = part(&out, "word/document.xml");
+    assert!(!document.contains("?:") && !document.contains("x:tag"), "{document}");
+    assert!(document.contains(r#"<w:shd w:val="clear" w:color="auto" w:fill="auto"/>"#), "{document}");
+    craft_docx::read(&out).expect("the saved file reads");
 }

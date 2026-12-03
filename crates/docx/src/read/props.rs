@@ -568,13 +568,18 @@ pub(crate) fn theme_ref(e: &El, attrs: [&str; 3], fixed: &str, read: Option<Text
     Some(ThemeColorRef { slot, tint: byte(tint), shade: byte(shade), fixed: color, read })
 }
 
-/// A `w:shd` that gives no fill (`shading`, what [`PropCtx::shd_fill`] made of it, is `None`):
-/// shading turned off, kept with its attributes as read (a few, short: a longer one is corrupt).
+/// A `w:shd` that turns shading off: `w:val="nil"`, or a clear pattern over an automatic fill
+/// (`shading`, what [`PropCtx::shd_fill`] made of it, is `None`). Kept with its attributes as read
+/// (a few, short: a longer one is corrupt), but not those in unknown namespaces, which can't be
+/// written back (as [`El::to_xml`] drops them). A pattern over an automatic fill (`pct20`) isn't
+/// one: it is drawn in Word, and read as before.
 pub(crate) fn shading_off(e: &El, shading: Option<Rgb>) -> Option<Box<craft_wordmodel::props::ShadingOff>> {
-    if shading.is_some() {
+    let val = e.attr("w:val").map(str::trim);
+    let auto_fill = e.attr("w:fill").is_none_or(|f| f.trim().eq_ignore_ascii_case("auto"));
+    if shading.is_some() || !(val == Some("nil") || (val == Some("clear") && auto_fill)) {
         return None;
     }
-    let attrs = e.attrs.iter().filter(|(k, v)| k.len() <= 64 && v.len() <= 64).take(16).cloned().collect();
+    let attrs = e.attrs.iter().filter(|(k, v)| !k.starts_with("?:") && k.len() <= 64 && v.len() <= 64).take(16).cloned().collect();
     Some(Box::new(craft_wordmodel::props::ShadingOff { attrs }))
 }
 

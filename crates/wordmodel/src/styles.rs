@@ -389,7 +389,7 @@ impl TableStyleParts {
         for (part, sides) in &patch.part_cell_margins {
             self.part_cell_margins.insert(*part, *sides);
         }
-        // A part the patch shades is shaded, one it turns off isn't.
+        // A part the patch shades is shaded, one it turns off isn't: no fill from a style under it.
         if !self.part_shading_off.is_empty() {
             for part in TablePart::ALL {
                 if patch.part(part).fill.is_some() {
@@ -398,6 +398,12 @@ impl TableStyleParts {
             }
         }
         for (part, off) in &patch.part_shading_off {
+            if patch.part(*part).fill.is_none() {
+                let mut f = self.part(*part);
+                if f.fill.take().is_some() {
+                    self.set_part(*part, f);
+                }
+            }
             self.part_shading_off.insert(*part, off.clone());
         }
         self.header_fill = patch.header_fill.or(self.header_fill);
@@ -914,7 +920,7 @@ impl StyleSheet {
         // The style's own cell shading and vertical alignment are every cell's, under the whole
         // table's conditional format.
         if let Some(c) = out.parts.cell.as_deref() {
-            if out.parts.fill.is_none() {
+            if out.parts.fill.is_none() && !out.parts.part_shading_off.contains_key(&TablePart::WholeTable) {
                 out.parts.fill = c.shading;
             }
             if let Some(v) = c.valign {
