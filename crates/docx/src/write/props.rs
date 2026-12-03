@@ -1,4 +1,4 @@
-// Modified by Socratics, 2026: theme references written back; partial cell margins. See MODIFICATIONS.md.
+// Modified by Socratics, 2026: theme references written back; partial cell margins; a table style's own cell. See MODIFICATIONS.md.
 //! Property writers, in ECMA-376 schema element order.
 
 use craft_wordmodel::props::{
@@ -780,6 +780,19 @@ fn tcpr_inner(w: &mut W, c: &CellProps) {
         VMerge::Continue => w.empty("w:vMerge", &[]),
         VMerge::None => {}
     }
+    cell_formatting(w, c);
+}
+
+/// A table style's own `w:tcPr` (its cells' borders, shading, margins, alignment): a cell's
+/// properties without its width, span and merge.
+pub(crate) fn style_tcpr(w: &mut W, c: &CellProps) {
+    w.open("w:tcPr", &[]);
+    cell_formatting(w, c);
+    w.close("w:tcPr");
+}
+
+/// `w:tcPr` content from `w:tcBorders` on.
+fn cell_formatting(w: &mut W, c: &CellProps) {
     let live = c.live_theme();
     if let Some(b) = &c.borders {
         borders(w, "w:tcBorders", b, Some("w:insideH"), &[], border_refs(&live));

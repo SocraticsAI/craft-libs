@@ -1,4 +1,4 @@
-// Modified by Socratics, 2026: theme references kept for writing back; partial table style cell margins. See MODIFICATIONS.md.
+// Modified by Socratics, 2026: theme references kept for writing back; partial table style cell margins; a table style's own cell and conditional table properties. See MODIFICATIONS.md.
 use super::{
     AbstractNum, DocxError, El, Level, LevelSuffix, Num, NumFormat, PartFormat, Reader, RevisionKind, Style, StyleKind, StyleSheet, TablePart,
     TableStyleParts, VAlign, flag, int, props, tw, u32_of,
@@ -301,8 +301,16 @@ impl Reader<'_> {
             t.band_size = tp.child_val("w:tblStyleRowBandSize").and_then(u32_of).map(|n| n.min(1000));
             t.col_band_size = tp.child_val("w:tblStyleColBandSize").and_then(u32_of).map(|n| n.min(1000));
         }
+        // The style's own cell formatting (`w:tcPr` beside `w:tblPr`), kept whole.
+        if let Some(tc) = s.child("w:tcPr") {
+            t.cell = Some(Box::new(props::tcpr(&self.pc, tc).0));
+        }
         for c in s.children("w:tblStylePr").take(64) {
             let Some(part) = c.attr("w:type").and_then(TablePart::from_ooxml) else { continue };
+            // A conditional format's cell margins (`w:tblPr/w:tblCellMar`), the sides as read.
+            if let Some(m) = c.child("w:tblPr").and_then(|p| p.child("w:tblCellMar")) {
+                t.part_cell_margins.insert(part, props::margin_sides(m));
+            }
             let tc = c.child("w:tcPr");
             let ppr = c.child("w:pPr").map(|p| self.pc.ppr(p).0);
             let f = PartFormat {

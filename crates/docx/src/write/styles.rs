@@ -1,4 +1,4 @@
-// Modified by Socratics, 2026: theme references written back; partial table style cell margins. See MODIFICATIONS.md.
+// Modified by Socratics, 2026: theme references written back; partial table style cell margins; a table style's own cell and conditional table properties. See MODIFICATIONS.md.
 use super::{Level, LevelSuffix, ParaProps, Style, StyleKind, TablePart, VAlign, W, Writer, props, xml};
 use crate::write::props::open_change;
 use craft_wordmodel::Document;
@@ -115,74 +115,88 @@ fn style_xml(wr: &mut Writer<'_>, w: &mut W, st: &Style, flagged: &[StyleKind]) 
     }
     style_property_xml(wr, w, st);
     if let Some(t) = &st.table {
-        if t.borders.is_some() || t.cell_margins.is_some() || t.cell_margin_sides.is_some() || t.band_size.is_some() || t.col_band_size.is_some() {
-            w.open("w:tblPr", &[]);
-            if let Some(n) = t.band_size {
-                w.val("w:tblStyleRowBandSize", &n.min(1000).to_string());
-            }
-            if let Some(n) = t.col_band_size {
-                w.val("w:tblStyleColBandSize", &n.min(1000).to_string());
-            }
-            if let Some(b) = &t.borders {
-                props::borders(w, "w:tblBorders", b, Some("w:insideH"), &[], t.theme.get(&TablePart::WholeTable).map(|r| &r.borders));
-            }
-            if let Some(m) = &t.cell_margins {
-                props::margins(w, "w:tblCellMar", m);
-            } else if let Some(sides) = &t.cell_margin_sides {
-                // Only the sides the file gave; the others inherit.
-                props::margin_sides(w, "w:tblCellMar", sides);
-            }
-            w.close("w:tblPr");
-        }
-        // The conditional formatting parts (ECMA-376 §17.7.6): paragraph and run properties,
-        // then cell borders, shading and vertical alignment. The whole table's text formatting
-        // is the style's own (above).
-        for part in TablePart::ALL {
-            let f = t.part(part);
-            let ppr = ParaProps { align: f.align, ..ParaProps::default() };
-            let has_rpr = props::has_rpr(&f.chr);
-            // The whole table's borders are its table borders (`w:tblPr` above).
-            let borders = f.borders.filter(|_| part != TablePart::WholeTable);
-            let has_tc = f.fill.is_some() || borders.is_some() || f.v_align.is_some();
-            if !has_rpr && !has_tc && f.align.is_none() {
-                continue;
-            }
-            w.open("w:tblStylePr", &[("w:type", part.ooxml())]);
-            if f.align.is_some() {
-                w.open("w:pPr", &[]);
-                props::ppr_inner(w, &ppr, false, None);
-                w.close("w:pPr");
-            }
-            if has_rpr {
-                w.open("w:rPr", &[]);
-                props::rpr_inner(w, &f.chr);
-                w.close("w:rPr");
-            }
-            if has_tc {
-                w.open("w:tcPr", &[]);
-                let theme = t.theme.get(&part);
-                if let Some(bs) = borders {
-                    props::borders(w, "w:tcBorders", &bs, Some("w:insideH"), &[], theme.map(|r| &r.borders));
-                }
-                if let Some(c) = f.fill {
-                    props::shd_el(w, c, theme.and_then(|r| r.shading.as_ref()));
-                }
-                if let Some(v) = f.v_align {
-                    w.val(
-                        "w:vAlign",
-                        match v {
-                            VAlign::Top => "top",
-                            VAlign::Center => "center",
-                            VAlign::Bottom => "bottom",
-                        },
-                    );
-                }
-                w.close("w:tcPr");
-            }
-            w.close("w:tblStylePr");
-        }
+        table_style_parts_xml(w, t);
     }
     w.close("w:style");
+}
+
+/// A table style's table properties, own cell formatting and conditional formats.
+fn table_style_parts_xml(w: &mut W, t: &craft_wordmodel::styles::TableStyleParts) {
+    if t.borders.is_some() || t.cell_margins.is_some() || t.cell_margin_sides.is_some() || t.band_size.is_some() || t.col_band_size.is_some() {
+        w.open("w:tblPr", &[]);
+        if let Some(n) = t.band_size {
+            w.val("w:tblStyleRowBandSize", &n.min(1000).to_string());
+        }
+        if let Some(n) = t.col_band_size {
+            w.val("w:tblStyleColBandSize", &n.min(1000).to_string());
+        }
+        if let Some(b) = &t.borders {
+            props::borders(w, "w:tblBorders", b, Some("w:insideH"), &[], t.theme.get(&TablePart::WholeTable).map(|r| &r.borders));
+        }
+        if let Some(m) = &t.cell_margins {
+            props::margins(w, "w:tblCellMar", m);
+        } else if let Some(sides) = &t.cell_margin_sides {
+            // Only the sides the file gave; the others inherit.
+            props::margin_sides(w, "w:tblCellMar", sides);
+        }
+        w.close("w:tblPr");
+    }
+    if let Some(c) = &t.cell {
+        props::style_tcpr(w, c);
+    }
+    // The conditional formatting parts (ECMA-376 §17.7.6): paragraph and run properties,
+    // then cell borders, shading and vertical alignment. The whole table's text formatting
+    // is the style's own (above).
+    for part in TablePart::ALL {
+        let f = t.part(part);
+        let ppr = ParaProps { align: f.align, ..ParaProps::default() };
+        let has_rpr = props::has_rpr(&f.chr);
+        // The whole table's borders are its table borders (`w:tblPr` above).
+        let borders = f.borders.filter(|_| part != TablePart::WholeTable);
+        let has_tc = f.fill.is_some() || borders.is_some() || f.v_align.is_some();
+        let cell_margins = t.part_cell_margins.get(&part);
+        if !has_rpr && !has_tc && f.align.is_none() && cell_margins.is_none() {
+            continue;
+        }
+        w.open("w:tblStylePr", &[("w:type", part.ooxml())]);
+        if f.align.is_some() {
+            w.open("w:pPr", &[]);
+            props::ppr_inner(w, &ppr, false, None);
+            w.close("w:pPr");
+        }
+        if has_rpr {
+            w.open("w:rPr", &[]);
+            props::rpr_inner(w, &f.chr);
+            w.close("w:rPr");
+        }
+        if let Some(sides) = cell_margins {
+            w.open("w:tblPr", &[]);
+            props::margin_sides(w, "w:tblCellMar", sides);
+            w.close("w:tblPr");
+        }
+        if has_tc {
+            w.open("w:tcPr", &[]);
+            let theme = t.theme.get(&part);
+            if let Some(bs) = borders {
+                props::borders(w, "w:tcBorders", &bs, Some("w:insideH"), &[], theme.map(|r| &r.borders));
+            }
+            if let Some(c) = f.fill {
+                props::shd_el(w, c, theme.and_then(|r| r.shading.as_ref()));
+            }
+            if let Some(v) = f.v_align {
+                w.val(
+                    "w:vAlign",
+                    match v {
+                        VAlign::Top => "top",
+                        VAlign::Center => "center",
+                        VAlign::Bottom => "bottom",
+                    },
+                );
+            }
+            w.close("w:tcPr");
+        }
+        w.close("w:tblStylePr");
+    }
 }
 
 fn style_property_xml(wr: &mut Writer<'_>, w: &mut W, st: &Style) {

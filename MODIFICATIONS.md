@@ -56,3 +56,17 @@ changes touch carries a notice on its first line.
    - Files: `crates/wordmodel/src/{props.rs,styles.rs,props/table_props.rs}`,
      `crates/docx/src/{read/props.rs,read/styles.rs,read/story/blocks.rs,write/props.rs,write/styles.rs,write/story/blocks.rs}`,
      `crates/docx/tests/it/{main.rs,partial_cell_margins.rs}`. Could be proposed upstream.
+3. **A table style's own cell formatting and its conditional formats' table properties** (2026). A table style's
+   `w:tcPr` (beside its `w:tblPr`: every cell's `w:vAlign`, `w:tcBorders`, `w:tcMar`, `w:shd`…, as in Word's
+   built-in Medium Grid and Medium Shading styles) was dropped, and so was a conditional format's
+   `w:tblStylePr/w:tblPr/w:tblCellMar`.
+   - Model: `TableStyleParts::cell` (the style's `w:tcPr` read as `CellProps`, theme fills and partial margins
+     included) and `TableStyleParts::part_cell_margins` (each conditional format's `w:tblCellMar`, the sides as
+     read). `TableStyleParts::overlay` carries them down the based-on chain, and `StyleSheet::table_style` gives
+     layout the style's own shading (as the whole table's fill when no conditional format sets one) and vertical
+     alignment (the whole table's, unless its conditional format sets one).
+   - Written back in schema order: the style's `w:tcPr` after its `w:tblPr` (`props::style_tcpr`, a cell's
+     formatting without its width, span and merge), a conditional format's `w:tblPr` after its `w:rPr`. A file
+     without them is written as before.
+   - Files: `crates/wordmodel/src/styles.rs`, `crates/docx/src/{read/styles.rs,write/props.rs,write/styles.rs}`,
+     `crates/docx/tests/it/{main.rs,table_style_cells.rs}`. Could be proposed upstream.

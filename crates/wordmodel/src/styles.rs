@@ -1,4 +1,4 @@
-// Modified by Socratics, 2026: theme references kept for writing back; partial table style cell margins. See MODIFICATIONS.md.
+// Modified by Socratics, 2026: theme references kept for writing back; partial table style cell margins; a table style's own cell and conditional table properties. See MODIFICATIONS.md.
 //! Styles: paragraph, character, table and linked styles with `based on` chains, plus the
 //! built-in style set (our own values in the spirit of a modern word processor's defaults).
 
@@ -7,8 +7,8 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 use crate::props::{
-    Align, Border, BorderStyle, Borders, CharProps, LineSpacing, ParaProps, PropChange, Rgb, TabAlign, TabLeader, TabStop, TableLook, TextColor,
-    ThemeRefs, Underline, VAlign,
+    Align, Border, BorderStyle, Borders, CellProps, CharProps, LineSpacing, ParaProps, PropChange, Rgb, TabAlign, TabLeader, TabStop, TableLook,
+    TextColor, ThemeRefs, Underline, VAlign,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
@@ -79,6 +79,15 @@ pub struct TableStyleParts {
     /// and a writer writes it back with only the sides it gives.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cell_margin_sides: Option<[Option<f32>; 4]>,
+    /// The style's own cell formatting (`w:style/w:tcPr`): every cell's borders, shading,
+    /// margins, vertical alignment…, under the conditional formats. Kept as read and written
+    /// back; [`StyleSheet::table_style`] gives layout its shading and vertical alignment.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cell: Option<Box<CellProps>>,
+    /// The cell margins each conditional format's table properties give
+    /// (`w:tblStylePr/w:tblPr/w:tblCellMar`), the sides as read; kept and written back.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub part_cell_margins: BTreeMap<TablePart, [Option<f32>; 4]>,
     pub header_fill: Option<Rgb>,
     pub header_chr: CharProps,
     /// Cell borders of the header row (`firstRow` region's `w:tcBorders`): `between` is the
@@ -356,6 +365,24 @@ impl TableStyleParts {
                 None => {}
             },
             (None, None) => {}
+        }
+        if let Some(pc) = &patch.cell {
+            let c = self.cell.get_or_insert_with(Default::default);
+            if pc.shading.is_some() {
+                c.shading = pc.shading;
+            }
+            if pc.borders.is_some() {
+                c.borders = pc.borders;
+            }
+            if pc.valign.is_some() {
+                c.valign = pc.valign;
+            }
+            if pc.margins.is_some() || pc.partial_margins.is_some() {
+                (c.margins, c.partial_margins) = (pc.margins, pc.partial_margins);
+            }
+        }
+        for (part, sides) in &patch.part_cell_margins {
+            self.part_cell_margins.insert(*part, *sides);
         }
         self.header_fill = patch.header_fill.or(self.header_fill);
         self.header_chr.overlay(&patch.header_chr);
@@ -867,6 +894,17 @@ impl StyleSheet {
         if let (None, Some(sides)) = (out.parts.cell_margins, out.parts.cell_margin_sides) {
             let base = if self.no_default_table_style { [0.0; 4] } else { WORD_CELL_MARGINS };
             out.parts.cell_margins = Some(std::array::from_fn(|i| sides[i].unwrap_or(base[i])));
+        }
+        // The style's own cell shading and vertical alignment are every cell's, under the whole
+        // table's conditional format.
+        if let Some(c) = out.parts.cell.as_deref() {
+            if out.parts.fill.is_none() {
+                out.parts.fill = c.shading;
+            }
+            if let Some(v) = c.valign {
+                let whole = out.parts.regions.entry(TablePart::WholeTable).or_default();
+                whole.v_align = whole.v_align.or(Some(v));
+            }
         }
         out.para.style = None;
         out.chr.style = None;
