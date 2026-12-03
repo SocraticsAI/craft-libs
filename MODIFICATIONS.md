@@ -17,15 +17,22 @@ changes touch carries a notice on its first line.
      (fonts, colour, underline colour, shading, `w:bdr`), `ParaProps`, `TableProps` and `CellProps` (shading
      and borders), and per part in `TableStyleParts::theme` (cell shading and borders). Layout and drawing
      still use the resolved values and never read these.
-   - Each reference holds the value the reader gave its property and the fixed value written beside it (`w:val`,
-     `w:color`, `w:fill`, `w:ascii`/`w:hAnsi`) as read. The writer writes it back, with that fixed value, only
-     while the property still has the value read, so an edit that sets the font or colour drops it.
-     `CharProps::overlay` and `ParaProps::overlay` drop it at once when a patch sets the value without a
-     reference of its own, and `CharProps::minus` drops the references the base has too.
+   - Each reference holds the value the reader gave its property and, as the file's own text, the fixed value
+     written beside it (`w:val`, `w:color`, `w:fill`, `w:ascii`/`w:hAnsi`) and the tint and shade (`bf` stays
+     `bf`). A reference holds while its property still has the value read; `CharProps::live_theme` (and
+     `ParaProps`', `TableProps`', `CellProps`') gives the ones that do, and only those are written, so an edit
+     that sets the font or colour drops it. Nothing is added that the file didn't have (a `w:u` or `w:color`
+     with a theme colour and no fixed one is written without one; shading and borders always get a fill and a
+     colour, as before). `CharProps::overlay` and `ParaProps::overlay` drop a reference at once when a patch
+     sets its value without one of its own, and carry a patch's reference for a value it doesn't set only when
+     it gave none (an East Asian or complex-script theme font left to inherit); `CharProps::minus` drops the
+     references the base has too. `PartialEq` on the four property structs compares the references that hold,
+     not stale ones, so a stale reference doesn't stop runs coalescing, show mixed formatting, or make
+     properties non-empty (no empty `w:rPr`); `CharProps::formatting` leaves stale ones out.
    - Read in `docx/src/read/props.rs` (`rpr`, `ppr`, `tblpr`, `tcpr`, the new `PropCtx::border_refs` and
      `theme_ref`) and `docx/src/read/styles.rs` (table style parts); written in `docx/src/write/props.rs`
      (`rpr_inner`'s `w:rFonts`, `w:color`, `w:u`, `w:bdr`, `w:shd`; `borders` takes the references) and
      `docx/src/write/styles.rs`. Page borders and a shading pattern's own `w:themeColor` are not kept.
    - Files: `crates/wordmodel/src/{props.rs,styles.rs,props/char_props.rs,props/para_props.rs,props/table_props.rs,props/theme_refs.rs}`,
-     `crates/docx/src/{read/props.rs,read/styles.rs,write/props.rs,write/styles.rs,write/story/section.rs}`,
+     `crates/docx/src/{read.rs,read/props.rs,read/styles.rs,write/props.rs,write/styles.rs,write/story/section.rs}`,
      `crates/docx/tests/it/{main.rs,roundtrip.rs,theme_refs.rs}`. Could be proposed upstream.

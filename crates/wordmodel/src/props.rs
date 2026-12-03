@@ -18,6 +18,20 @@ macro_rules! drop_same_fields {
     };
 }
 
+/// `PartialEq` for properties with theme references (`theme`): every other field, named so a
+/// new one can't be missed, and the references that still hold (`live_theme`); a reference an
+/// edit left stale makes no difference, as it isn't written either.
+macro_rules! eq_with_live_theme {
+    ($t:ident; $($f:ident),* $(,)?) => {
+        impl PartialEq for $t {
+            fn eq(&self, other: &Self) -> bool {
+                let $t { $($f: _,)* theme: _ } = self;
+                $( self.$f == other.$f && )* ((self.theme.is_none() && other.theme.is_none()) || self.live_theme() == other.live_theme())
+            }
+        }
+    };
+}
+
 mod char_props;
 mod color;
 mod para_props;

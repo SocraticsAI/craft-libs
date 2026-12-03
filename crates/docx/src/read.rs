@@ -1,3 +1,4 @@
+// Modified by Socratics, 2026: theme references kept for writing back. See MODIFICATIONS.md.
 //! DOCX → [`Document`].
 
 pub(crate) mod chart;
@@ -8,7 +9,7 @@ mod embed;
 mod freeform;
 mod glossary;
 pub(crate) mod math;
-mod props;
+pub(crate) mod props;
 mod sdt;
 mod shape_style;
 mod story;

@@ -10,6 +10,7 @@
 //! `overlay` drops it at once.
 
 use super::color::{Rgb, TextColor};
+use super::para_props::{Border, Borders};
 use super::{Deserialize, Serialize};
 
 /// A theme font slot (`ST_Theme`, ECMA-376 §17.18.96): `w:asciiTheme`, `w:hAnsiTheme`,
@@ -125,18 +126,19 @@ impl ThemeColorSlot {
 }
 
 /// A theme colour as a file gave it: `w:themeColor` (or `w:themeFill`) with its tint and shade,
-/// and the fixed colour written beside it (`w:val`, `w:color`, `w:fill`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+/// and the fixed colour written beside it (`w:val`, `w:color`, `w:fill`). The tint, shade and
+/// fixed colour are the file's own text (`bf`, `365f91`), written back as they were.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ThemeColorRef {
     pub slot: ThemeColorSlot,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tint: Option<u8>,
+    pub tint: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub shade: Option<u8>,
-    /// The fixed colour beside it, as read: `None` = none given, `Some(Auto)` = `auto`.
+    pub shade: Option<String>,
+    /// The fixed colour beside it, as read (`365F91`, `auto`); `None` = none given.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub fixed: Option<TextColor>,
+    pub fixed: Option<String>,
     /// The colour the reader gave the property. The reference holds while the property still
     /// has it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -151,10 +153,6 @@ impl ThemeColorRef {
     /// [`ThemeColorRef::holds`] for a property that is a plain colour (shading, borders).
     pub fn holds_rgb(&self, current: Option<Rgb>) -> bool {
         self.holds(current.map(TextColor::Rgb))
-    }
-    /// The fixed colour to write beside it: as read, else the property's colour.
-    pub fn fixed_or_read(&self) -> Option<TextColor> {
-        self.fixed.or(self.read)
     }
 }
 
@@ -201,7 +199,7 @@ impl ScriptThemeFont {
 }
 
 /// The theme references of the borders on each side ([`Borders`](super::Borders)'s sides).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct BorderThemeRefs {
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -265,36 +263,83 @@ impl ThemeRefs {
     }
 }
 
-/// `theme` with `patch`'s applied for each value `patch` sets (`set`: font, East Asian font,
-/// complex-script font, colour, underline colour, shading, border, borders): a patch that sets
-/// a value replaces the reference to it with its own, or with none. A patch reference without
-/// its value (an East Asian theme font left to inherit) comes along too.
-pub(crate) fn overlay_theme(theme: &mut Option<Box<ThemeRefs>>, patch: Option<&ThemeRefs>, set: [bool; 8]) {
+impl BorderThemeRefs {
+    /// The references that still hold for `borders`.
+    pub fn live(&self, borders: Option<&Borders>) -> BorderThemeRefs {
+        let Some(b) = borders else { return BorderThemeRefs::default() };
+        let side = |r: &Option<ThemeColorRef>, x: Option<Border>| r.clone().filter(|r| x.is_some_and(|x| r.holds_rgb(x.color)));
+        BorderThemeRefs {
+            top: side(&self.top, b.top),
+            left: side(&self.left, b.left),
+            bottom: side(&self.bottom, b.bottom),
+            right: side(&self.right, b.right),
+            between: side(&self.between, b.between),
+            inside_v: side(&self.inside_v, b.inside_v),
+        }
+    }
+}
+
+/// The references of a paragraph, table or cell (`theme`) that still hold for its `shading` and
+/// `borders`; `None` when none does.
+pub(crate) fn live_box_theme(theme: Option<&ThemeRefs>, shading: Option<Rgb>, borders: Option<&Borders>) -> Option<ThemeRefs> {
+    let t = theme?;
+    let live = ThemeRefs {
+        shading: t.shading.clone().filter(|r| shading.is_some() && r.holds_rgb(shading)),
+        borders: t.borders.live(borders),
+        ..ThemeRefs::default()
+    };
+    (!live.is_empty()).then_some(live)
+}
+
+/// Which values a patch sets, for [`overlay_theme`].
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct PatchSets {
+    pub font: bool,
+    pub font_ea: bool,
+    pub font_cs: bool,
+    pub color: bool,
+    pub underline: bool,
+    pub shading: bool,
+    pub border: bool,
+    pub borders: bool,
+}
+
+impl PatchSets {
+    pub fn any(&self) -> bool {
+        let PatchSets { font, font_ea, font_cs, color, underline, shading, border, borders } = *self;
+        font || font_ea || font_cs || color || underline || shading || border || borders
+    }
+}
+
+/// `theme` with `patch`'s applied for each value `patch` sets (`set`): a patch that sets a value
+/// replaces the reference to it with its own, or with none. A patch reference for a value it
+/// doesn't set comes along only when it gave no value (an East Asian or complex-script theme font
+/// left to inherit).
+pub(crate) fn overlay_theme(theme: &mut Option<Box<ThemeRefs>>, patch: Option<&ThemeRefs>, set: PatchSets) {
     let mut t = theme.take().map(|b| *b).unwrap_or_default();
     let p = patch.cloned().unwrap_or_default();
-    let [font, font_ea, font_cs, color, underline, shading, border, borders] = set;
-    if font || p.font.is_some() {
+    if set.font || p.font.as_ref().is_some_and(|r| r.read.is_none()) {
         t.font = p.font;
     }
-    if font_ea || p.font_ea.is_some() {
+    if set.font_ea || p.font_ea.as_ref().is_some_and(|r| r.read.is_none()) {
         t.font_ea = p.font_ea;
     }
-    if font_cs || p.font_cs.is_some() {
+    if set.font_cs || p.font_cs.as_ref().is_some_and(|r| r.read.is_none()) {
         t.font_cs = p.font_cs;
     }
-    if color || p.color.is_some() {
+    if set.color || p.color.as_ref().is_some_and(|r| r.read.is_none()) {
         t.color = p.color;
     }
-    if underline || p.underline.is_some() {
+    if set.underline {
         t.underline = p.underline;
     }
-    if shading || p.shading.is_some() {
+    if set.shading {
         t.shading = p.shading;
     }
-    if border || p.border.is_some() {
+    if set.border {
         t.border = p.border;
     }
-    if borders || !p.borders.is_empty() {
+    if set.borders {
         t.borders = p.borders;
     }
     *theme = t.boxed();
@@ -321,8 +366,8 @@ mod tests {
         ThemeColorRef {
             slot: ThemeColorSlot::Accent1,
             tint: None,
-            shade: Some(0xBF),
-            fixed: Some(TextColor::Rgb(read)),
+            shade: Some("BF".into()),
+            fixed: Some(read.hex()),
             read: Some(TextColor::Rgb(read)),
         }
     }
@@ -364,24 +409,30 @@ mod tests {
     #[test]
     fn a_patch_setting_the_value_replaces_the_reference() {
         let mut theme = ThemeRefs { color: Some(accent(Rgb(1, 2, 3))), ..Default::default() }.boxed();
-        overlay_theme(&mut theme, None, [false, false, false, true, false, false, false, false]);
+        overlay_theme(&mut theme, None, PatchSets { color: true, ..PatchSets::default() });
         assert_eq!(theme, None, "a colour set without a reference drops the old one");
 
         let mut theme = ThemeRefs { color: Some(accent(Rgb(1, 2, 3))), ..Default::default() }.boxed();
-        overlay_theme(&mut theme, None, [true, false, false, false, false, false, false, false]);
+        overlay_theme(&mut theme, None, PatchSets { font: true, ..PatchSets::default() });
         assert!(theme.is_some_and(|t| t.color.is_some()), "setting another value keeps it");
 
         let ea = ScriptThemeFont { theme: ThemeFont::MinorEastAsia, read: None };
         let patch = ThemeRefs { font_ea: Some(ea.clone()), ..Default::default() };
         let mut theme = None;
-        overlay_theme(&mut theme, Some(&patch), [false; 8]);
+        overlay_theme(&mut theme, Some(&patch), PatchSets::default());
         assert_eq!(theme.and_then(|t| t.font_ea), Some(ea), "a reference without its value comes along");
+
+        // A patch's reference for a value it doesn't set (a stale one) doesn't come along.
+        let patch = ThemeRefs { color: Some(accent(Rgb(1, 2, 3))), ..Default::default() };
+        let mut theme = None;
+        overlay_theme(&mut theme, Some(&patch), PatchSets { font: true, ..PatchSets::default() });
+        assert_eq!(theme, None);
     }
 
     #[test]
     fn minus_drops_the_references_the_base_has() {
         let shared = accent(Rgb(1, 2, 3));
-        let mut theme = ThemeRefs { color: Some(shared), underline: Some(accent(Rgb(4, 5, 6))), ..Default::default() }.boxed();
+        let mut theme = ThemeRefs { color: Some(shared.clone()), underline: Some(accent(Rgb(4, 5, 6))), ..Default::default() }.boxed();
         let base = ThemeRefs { color: Some(shared), ..Default::default() };
         minus_theme(&mut theme, Some(&base));
         let t = theme.expect("the underline reference stays");

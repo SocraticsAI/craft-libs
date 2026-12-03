@@ -2,7 +2,7 @@
 use super::char_props::PropChange;
 use super::color::Rgb;
 use super::para_props::{Align, Borders};
-use super::theme_refs::ThemeRefs;
+use super::theme_refs::{ThemeRefs, live_box_theme};
 use super::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
@@ -124,7 +124,7 @@ pub fn anchor_ooxml(a: VAlign) -> &'static str {
 }
 
 /// Table-wide properties.
-#[derive(Clone, Debug, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct TableProps {
     pub style: Option<String>,
@@ -271,7 +271,7 @@ pub enum VMerge {
     Continue,
 }
 
-#[derive(Clone, Debug, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct CellProps {
     /// Preferred width, points.
@@ -354,3 +354,27 @@ impl CellProps {
         self.partial_margins.map_or(defaults, |sides| std::array::from_fn(|i| sides[i].unwrap_or(defaults[i])))
     }
 }
+
+impl TableProps {
+    /// The theme references that still hold for the shading and borders; `None` when none does.
+    pub fn live_theme(&self) -> Option<ThemeRefs> {
+        live_box_theme(self.theme.as_deref(), self.shading, self.borders.as_ref())
+    }
+}
+
+impl CellProps {
+    /// The theme references that still hold for the shading and borders; `None` when none does.
+    pub fn live_theme(&self) -> Option<ThemeRefs> {
+        live_box_theme(self.theme.as_deref(), self.shading, self.borders.as_ref())
+    }
+}
+
+eq_with_live_theme!(TableProps;
+    style, width, width_pct, align, indent, borders, cell_margins, fixed, look, shading, caption, description, float, fmt_change,
+    bidi_visual, space_before, space_after
+);
+
+eq_with_live_theme!(CellProps;
+    width, width_pct, span, vmerge, shading, borders, valign, margins, partial_margins, text_direction, text_direction_set, no_wrap,
+    hide_mark, fmt_change, picture
+);

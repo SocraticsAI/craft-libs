@@ -1,7 +1,7 @@
 // Modified by Socratics, 2026: theme references kept for writing back. See MODIFICATIONS.md.
 use super::color::{Rgb, TextColor};
 use super::para_props::Border;
-use super::theme_refs::{ThemeRefs, minus_theme, overlay_theme};
+use super::theme_refs::{PatchSets, ThemeRefs, minus_theme, overlay_theme};
 use super::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
@@ -233,7 +233,7 @@ impl Highlight {
 pub const DEFAULT_FONT_SIZE: f32 = 11.0;
 
 /// Character formatting (direct or in a style). `None` = inherit.
-#[derive(Clone, Debug, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct CharProps {
     /// Character style id.
@@ -533,17 +533,17 @@ impl CharProps {
     /// format both scripts must set both values explicitly.
     pub fn overlay(&mut self, patch: &CharProps) {
         // Before the values: which of them the patch sets.
-        let set = [
-            patch.font.is_some(),
-            patch.font_ea.is_some(),
-            patch.font_cs.is_some(),
-            patch.color.is_some(),
-            patch.underline_color.is_some(),
-            patch.shading.is_some(),
-            patch.border.is_some(),
-            false,
-        ];
-        if set.contains(&true) || patch.theme.is_some() {
+        let set = PatchSets {
+            font: patch.font.is_some(),
+            font_ea: patch.font_ea.is_some(),
+            font_cs: patch.font_cs.is_some(),
+            color: patch.color.is_some(),
+            underline: patch.underline_color.is_some(),
+            shading: patch.shading.is_some(),
+            border: patch.border.is_some(),
+            borders: false,
+        };
+        if set.any() || patch.theme.is_some() {
             overlay_theme(&mut self.theme, patch.theme.as_deref(), set);
         }
         self.overlay_text_style(patch);
@@ -602,8 +602,32 @@ impl CharProps {
             ..Default::default()
         }
     }
-    /// Just the formatting: without the link, revision marks and tracked formatting change.
+    /// Just the formatting: without the link, revision marks and tracked formatting change, and
+    /// without theme references that no longer hold.
     pub fn formatting(&self) -> CharProps {
-        CharProps { link: None, ins: None, del: None, fmt_change: None, ..self.clone() }
+        CharProps { link: None, ins: None, del: None, fmt_change: None, theme: self.live_theme().map(Box::new), ..self.clone() }
+    }
+    /// The theme references that still hold: each one's property still has the value the file
+    /// gave it. `None` when none does. Writers write these; the others are stale.
+    pub fn live_theme(&self) -> Option<ThemeRefs> {
+        let t = self.theme.as_deref()?;
+        let live = ThemeRefs {
+            font: t.font.clone().filter(|r| r.holds(self.font.as_deref())),
+            font_ea: t.font_ea.clone().filter(|r| r.holds(self.font_ea.as_deref())),
+            font_cs: t.font_cs.clone().filter(|r| r.holds(self.font_cs.as_deref())),
+            color: t.color.clone().filter(|r| r.holds(self.color)),
+            underline: t.underline.clone().filter(|r| self.underline_color.is_some() && r.holds_rgb(self.underline_color)),
+            shading: t.shading.clone().filter(|r| self.shading.is_some() && r.holds_rgb(self.shading)),
+            border: t.border.clone().filter(|r| self.border.is_some_and(|b| r.holds_rgb(b.color))),
+            ..ThemeRefs::default()
+        };
+        (!live.is_empty()).then_some(live)
     }
 }
+
+eq_with_live_theme!(CharProps;
+    style, font, sym_font, size, bold, italic, underline, underline_color, strike, double_strike, color, highlight, shading, border,
+    vert_align, caps, small_caps, hidden, web_hidden, snap_to_grid, spacing, scale, position, kern, emphasis, ligatures, outline, shadow,
+    emboss, engrave, text_effects, lang, no_proof, rtl, cs, font_cs, font_ea, size_cs, bold_cs, italic_cs, lang_bidi, lang_ea,
+    east_asian_layout, link, ins, del, fmt_change
+);

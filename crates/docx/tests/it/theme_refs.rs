@@ -24,6 +24,12 @@ const RUN_FONTS: &str = r#"<w:rFonts w:eastAsiaTheme="minorEastAsia"/>"#;
 const RUN_COLOR: &str = r#"<w:color w:val="943634" w:themeColor="accent2" w:themeShade="BF"/>"#;
 const RUN_UNDERLINE: &str = r#"<w:u w:val="single" w:color="9BBB59" w:themeColor="accent3"/>"#;
 const RUN_SHADING: &str = r#"<w:shd w:val="clear" w:color="auto" w:fill="E5DFEC" w:themeFill="accent4" w:themeFillTint="33"/>"#;
+/// Lower-case hex, written back as it was.
+const LOWER_COLOR: &str = r#"<w:color w:val="365f91" w:themeColor="accent1" w:themeShade="bf"/>"#;
+/// A theme underline colour with no fixed colour beside it: none is added.
+const BARE_UNDERLINE: &str = r#"<w:u w:val="double" w:themeColor="accent3"/>"#;
+/// A character style's theme colour.
+const STYLE_COLOR: &str = r#"<w:color w:val="76923C" w:themeColor="accent3" w:themeShade="BF"/>"#;
 const RUN_BORDER: &str = r#"<w:bdr w:val="single" w:sz="4" w:space="0" w:color="4BACC6" w:themeColor="accent5"/>"#;
 const CELL_SHADING: &str = r#"<w:shd w:val="clear" w:color="auto" w:fill="FDE9D9" w:themeFill="accent6" w:themeFillTint="33"/>"#;
 const CELL_BORDER: &str = r#"<w:top w:val="single" w:sz="4" w:space="0" w:color="F79646" w:themeColor="accent6"/>"#;
@@ -36,6 +42,7 @@ fn styles() -> String {
         r#"<w:docDefaults><w:rPrDefault><w:rPr>{DEFAULT_FONTS}{DEFAULT_COLOR}<w:sz w:val="22"/></w:rPr></w:rPrDefault></w:docDefaults>
         <w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style>
         <w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/><w:basedOn w:val="Normal"/><w:pPr><w:pBdr>{HEADING_BORDER}</w:pBdr>{HEADING_SHADING}</w:pPr><w:rPr>{HEADING_FONTS}<w:b/>{HEADING_COLOR}</w:rPr></w:style>
+        <w:style w:type="character" w:styleId="Accent"><w:name w:val="Accent"/><w:rPr>{STYLE_COLOR}</w:rPr></w:style>
         <w:style w:type="table" w:styleId="Themed"><w:name w:val="Themed"/><w:tblPr><w:tblBorders>{TABLE_BORDER}</w:tblBorders></w:tblPr><w:tblStylePr w:type="firstRow"><w:rPr>{RUN_COLOR}</w:rPr><w:tcPr><w:tcBorders>{STYLE_HEADER_BORDER}</w:tcBorders>{STYLE_HEADER_FILL}</w:tcPr></w:tblStylePr></w:style>"#
     )
 }
@@ -46,6 +53,8 @@ fn body() -> String {
         <w:p><w:pPr><w:pBdr>{HEADING_BORDER}</w:pBdr>{HEADING_SHADING}</w:pPr><w:r><w:rPr>{RUN_FONTS}{RUN_COLOR}{RUN_UNDERLINE}{RUN_BORDER}{RUN_SHADING}</w:rPr><w:t>Themed run</w:t></w:r></w:p>
         <w:tbl><w:tblPr><w:tblStyle w:val="Themed"/><w:tblW w:w="0" w:type="auto"/><w:tblBorders>{TABLE_BORDER}</w:tblBorders>{CELL_SHADING}</w:tblPr><w:tblGrid><w:gridCol w:w="2000"/></w:tblGrid>
         <w:tr><w:tc><w:tcPr><w:tcW w:w="2000" w:type="dxa"/><w:tcBorders>{CELL_BORDER}</w:tcBorders>{CELL_SHADING}</w:tcPr><w:p><w:r><w:t>cell</w:t></w:r></w:p></w:tc></w:tr></w:tbl>
+        <w:p><w:r><w:rPr>{LOWER_COLOR}{BARE_UNDERLINE}</w:rPr><w:t>Lower-case run</w:t></w:r></w:p>
+        <w:p><w:r><w:rPr><w:rStyle w:val="Accent"/></w:rPr><w:t>Styled run</w:t></w:r></w:p>
         <w:p/>"#
     )
 }
@@ -131,10 +140,15 @@ fn check(out: &[u8]) {
     assert_kept(heading, &[HEADING_FONTS, HEADING_COLOR, HEADING_BORDER, HEADING_SHADING], "Heading1");
     let table = region(&styles, r#"w:styleId="Themed""#, "</w:style>");
     assert_kept(table, &[TABLE_BORDER, RUN_COLOR, STYLE_HEADER_FILL, STYLE_HEADER_BORDER], "table style");
+    let accent = region(&styles, r#"w:styleId="Accent""#, "</w:style>");
+    assert_kept(accent, &[STYLE_COLOR], "character style");
     let document = part(out, "word/document.xml");
     assert_kept(&document, &[RUN_FONTS, RUN_COLOR, RUN_UNDERLINE, RUN_BORDER, RUN_SHADING], "run");
     assert_kept(&document, &[HEADING_BORDER, HEADING_SHADING], "paragraph");
     assert_kept(&document, &[TABLE_BORDER, CELL_BORDER, CELL_SHADING], "table and cell");
+    let lower = region(&document, "</w:tbl>", "Lower-case run");
+    assert_kept(lower, &[LOWER_COLOR, BARE_UNDERLINE], "lower-case run");
+    assert!(!elements(lower, "w:u")[0].contains_key("w:color"), "no colour added to a bare theme underline: {lower}");
 }
 
 #[test]
@@ -205,16 +219,74 @@ fn a_style_font_edit_drops_only_the_latin_slots() {
     assert_kept(heading, &[HEADING_COLOR], "Heading1 colour");
 }
 
+/// The `w:rPr` of the run whose text is `text`.
+fn run_rpr<'a>(document: &'a str, text: &str) -> &'a str {
+    let at = document.find(text).unwrap();
+    let start = document[..at].rfind("<w:r>").unwrap();
+    &document[start..at]
+}
+
+fn nth_run(doc: &mut craft_wordmodel::Document, block: usize) -> &mut CharProps {
+    let block = std::sync::Arc::make_mut(&mut doc.body[block]);
+    let craft_wordmodel::Block::Para(p) = block else { panic!("a paragraph") };
+    &mut p.runs[0].props
+}
+
 #[test]
 fn a_file_without_theme_references_is_written_as_before() {
     let mut doc = craft_docx::read(&docx()).unwrap();
     // A document made in the app: no references anywhere.
-    let run = themed_run(&mut doc);
-    run.theme = None;
+    themed_run(&mut doc).theme = None;
     let out = craft_docx::write(&doc).unwrap();
     let document = part(&out, "word/document.xml");
-    let rpr = region(&document, "<w:pBdr>", "Themed run");
-    let rpr = &rpr[rpr.find("<w:rPr>").unwrap()..];
-    assert!(!rpr.contains("theme") && !rpr.contains("Theme"), "{rpr}");
-    assert!(rpr.contains(r#"<w:color w:val="943634"/>"#) || rpr.contains(r#"<w:color w:val="953735"/>"#), "{rpr}");
+    assert_eq!(
+        run_rpr(&document, "Themed run"),
+        concat!(
+            r#"<w:r><w:rPr><w:color w:val="953735"/><w:u w:val="single" w:color="9BBB59"/>"#,
+            r#"<w:bdr w:val="single" w:sz="4" w:space="0" w:color="4BACC6"/><w:shd w:val="clear" w:color="auto" w:fill="E6E0EC"/></w:rPr>"#,
+            r#"<w:t xml:space="preserve">"#
+        )
+    );
+}
+
+#[test]
+fn stale_references_change_nothing() {
+    let mut doc = craft_docx::read(&docx()).unwrap();
+    let run = themed_run(&mut doc);
+    let mut refs = run.theme.clone().unwrap();
+    // The East Asian slot gave no value, so it holds while the run has none: leave it out.
+    refs.font_ea = None;
+    // The references with nothing they were for: none holds.
+    let stale = CharProps { theme: Some(refs.clone()), ..CharProps::default() };
+    assert!(stale.is_empty());
+    assert_eq!(stale, CharProps::default());
+    assert_eq!(stale.formatting().theme, None);
+    assert!(!craft_docx_has_rpr(&stale));
+    // Equal to the same formatting without them, so such runs coalesce and show one format.
+    let red = CharProps { color: Some(TextColor::Rgb(Rgb(0xFF, 0, 0))), ..CharProps::default() };
+    assert_eq!(CharProps { theme: Some(refs), ..red.clone() }, red);
+    // Saved, the run gets no properties at all.
+    *themed_run(&mut doc) = stale;
+    let out = craft_docx::write(&doc).unwrap();
+    assert_eq!(run_rpr(&part(&out, "word/document.xml"), "Themed run"), r#"<w:r><w:t xml:space="preserve">"#);
+}
+
+/// Whether `c` makes a `w:rPr`: what `write::props::has_rpr` checks.
+fn craft_docx_has_rpr(c: &CharProps) -> bool {
+    !c.formatting().is_empty()
+}
+
+#[test]
+fn a_run_set_over_a_themed_style_gets_a_fixed_colour() {
+    let mut doc = craft_docx::read(&docx()).unwrap();
+    // The run's colour came from its character style's theme colour; set it on the run.
+    let run = nth_run(&mut doc, 4);
+    assert_eq!(run.style.as_deref(), Some("Accent"));
+    run.overlay(&CharProps { color: Some(TextColor::Rgb(Rgb(0xFF, 0, 0))), ..CharProps::default() });
+    let out = craft_docx::write(&doc).unwrap();
+    assert_eq!(
+        run_rpr(&part(&out, "word/document.xml"), "Styled run"),
+        r#"<w:r><w:rPr><w:rStyle w:val="Accent"/><w:color w:val="FF0000"/></w:rPr><w:t xml:space="preserve">"#
+    );
+    assert_kept(region(&part(&out, "word/styles.xml"), r#"w:styleId="Accent""#, "</w:style>"), &[STYLE_COLOR], "the style");
 }

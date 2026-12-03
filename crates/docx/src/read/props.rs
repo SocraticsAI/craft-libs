@@ -556,12 +556,14 @@ pub(crate) const COLOR_ATTRS: [&str; 3] = ["w:themeColor", "w:themeTint", "w:the
 pub(crate) const FILL_ATTRS: [&str; 3] = ["w:themeFill", "w:themeFillTint", "w:themeFillShade"];
 
 /// The theme colour `e` names in `attrs` (colour, tint, shade), with the fixed colour in `fixed`,
-/// for a property the reader gave `read`: kept for writing back, never drawn.
+/// for a property the reader gave `read`: kept for writing back, never drawn. The tint, shade and
+/// fixed colour keep the file's text (a malformed one is left out).
 pub(crate) fn theme_ref(e: &El, attrs: [&str; 3], fixed: &str, read: Option<TextColor>) -> Option<ThemeColorRef> {
     let [slot, tint, shade] = attrs;
     let slot = ThemeColorSlot::from_ooxml(e.attr(slot)?.trim())?;
-    let byte = |a: &str| e.attr(a).and_then(|v| u8::from_str_radix(v.trim(), 16).ok());
-    Some(ThemeColorRef { slot, tint: byte(tint), shade: byte(shade), fixed: e.attr(fixed).and_then(|v| TextColor::parse(v.trim())), read })
+    let byte = |a: &str| e.attr(a).filter(|v| v.len() <= 2 && u8::from_str_radix(v, 16).is_ok()).map(str::to_string);
+    let color = e.attr(fixed).filter(|v| v.len() <= 16 && TextColor::parse(v).is_some()).map(str::to_string);
+    Some(ThemeColorRef { slot, tint: byte(tint), shade: byte(shade), fixed: color, read })
 }
 
 /// `w:shd/@w:fill` (a solid fill colour; `auto` = none), ignoring theme fills ([`PropCtx::shd_fill`]).

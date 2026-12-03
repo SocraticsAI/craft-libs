@@ -1,7 +1,7 @@
 // Modified by Socratics, 2026: theme references kept for writing back. See MODIFICATIONS.md.
 use super::char_props::{NumChange, PropChange};
 use super::color::Rgb;
-use super::theme_refs::{ThemeRefs, overlay_theme};
+use super::theme_refs::{PatchSets, ThemeRefs, live_box_theme, overlay_theme};
 use super::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
@@ -416,7 +416,7 @@ pub struct TextFrame {
 }
 
 /// Paragraph formatting. `None` = inherit.
-#[derive(Clone, Debug, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct ParaProps {
     /// Paragraph style id.
@@ -559,8 +559,8 @@ pub struct ParaProps {
 
 impl ParaProps {
     pub fn overlay(&mut self, patch: &ParaProps) {
-        let set = [false, false, false, false, false, patch.shading.is_some(), false, patch.borders.is_some()];
-        if set.contains(&true) || patch.theme.is_some() {
+        let set = PatchSets { shading: patch.shading.is_some(), borders: patch.borders.is_some(), ..PatchSets::default() };
+        if set.any() || patch.theme.is_some() {
             overlay_theme(&mut self.theme, patch.theme.as_deref(), set);
         }
         self.overlay_layout(patch);
@@ -598,8 +598,20 @@ impl ParaProps {
             }
         }
     }
+    /// The theme references that still hold for the shading and borders; `None` when none does.
+    pub fn live_theme(&self) -> Option<ThemeRefs> {
+        live_box_theme(self.theme.as_deref(), self.shading, self.borders.as_ref())
+    }
     /// Just the formatting: without the tracked changes.
     pub fn formatting(&self) -> ParaProps {
         ParaProps { num_change: None, fmt_change: None, ..self.clone() }
     }
 }
+
+eq_with_live_theme!(ParaProps;
+    style, align, kashida, indent_left, indent_right, indent_first, indent_left_chars, indent_right_chars, indent_first_chars,
+    space_before, space_after, space_before_auto, space_after_auto, line_spacing, contextual_spacing, mirror_indents, adjust_right_indent,
+    keep_next, keep_lines, page_break_before, widow_control, outline_level, numbering, tabs, shading, borders, suppress_hyphens,
+    suppress_line_numbers, bidi, text_direction, drop_cap, drop_cap_margin, drop_cap_distance, drop_cap_font, frame, kinsoku, word_wrap,
+    overflow_punct, top_line_punct, auto_space_de, auto_space_dn, num_change, fmt_change, snap_to_grid, text_alignment
+);
