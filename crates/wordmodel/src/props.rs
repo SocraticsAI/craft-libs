@@ -1,4 +1,4 @@
-// Modified by Socratics, 2026: theme references kept for writing back; partial table cell margins. See MODIFICATIONS.md.
+// Modified by Socratics, 2026: theme references kept for writing back; partial table cell margins; shading turned off. See MODIFICATIONS.md.
 //! Character, paragraph, table and cell properties.
 //!
 //! Every field is an `Option`: `None` means "inherit" (from the style chain, then document
@@ -36,6 +36,23 @@ macro_rules! eq_with_live_theme {
     };
 }
 
+/// Apply a patch's shading to `shading` / `shading_off` (after its `shading` was overlaid): a
+/// patch that turns shading off removes the shading under it; one that sets shading drops an
+/// off-switch under it.
+pub(crate) fn overlay_shading_off(
+    shading: &mut Option<Rgb>,
+    off: &mut Option<Box<ShadingOff>>,
+    patch: Option<Rgb>,
+    patch_off: &Option<Box<ShadingOff>>,
+) {
+    if patch.is_some() {
+        *off = None;
+    } else if patch_off.is_some() {
+        *shading = None;
+        off.clone_from(patch_off);
+    }
+}
+
 mod char_props;
 mod color;
 mod para_props;
@@ -45,7 +62,7 @@ mod theme_refs;
 pub use char_props::{
     CharProps, CombineBrackets, DEFAULT_FONT_SIZE, EastAsianLayout, EmphasisMark, Highlight, Ligatures, NumChange, PropChange, Underline, VertAlign,
 };
-pub use color::{Rgb, TextColor};
+pub use color::{Rgb, ShadingOff, TextColor};
 pub use para_props::{
     Align, Border, BorderStyle, Borders, Kashida, LineSpacing, NumRef, ParaProps, ParagraphTextDirection, TAB_POS_EPS, TabAlign, TabLeader, TabStop,
     TextAlignment, TextFrame,

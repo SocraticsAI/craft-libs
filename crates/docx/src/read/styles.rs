@@ -1,4 +1,4 @@
-// Modified by Socratics, 2026: theme references kept for writing back; partial table style cell margins; a table style's own cell and conditional table properties. See MODIFICATIONS.md.
+// Modified by Socratics, 2026: theme references kept for writing back; partial table style cell margins; a table style's own cell and conditional table properties; shading turned off. See MODIFICATIONS.md.
 use super::{
     AbstractNum, DocxError, El, Level, LevelSuffix, Num, NumFormat, PartFormat, Reader, RevisionKind, Style, StyleKind, StyleSheet, TablePart,
     TableStyleParts, VAlign, flag, int, props, tw, u32_of,
@@ -324,6 +324,12 @@ impl Reader<'_> {
                     _ => VAlign::Top,
                 }),
             };
+            // A conditional format's cell shading turned off.
+            if f.fill.is_none()
+                && let Some(off) = tc.and_then(|p| p.child("w:shd")).and_then(|e| props::shading_off(e, None))
+            {
+                t.part_shading_off.insert(part, *off);
+            }
             let refs = ThemeRefs {
                 shading: tc.and_then(|p| p.child("w:shd")).and_then(|e| props::theme_ref(e, props::FILL_ATTRS, "w:fill", f.fill.map(TextColor::Rgb))),
                 borders: tc.and_then(|p| p.child("w:tcBorders")).map(|b| self.pc.border_refs(b)).unwrap_or_default(),

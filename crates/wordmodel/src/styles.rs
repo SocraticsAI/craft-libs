@@ -1,4 +1,4 @@
-// Modified by Socratics, 2026: theme references kept for writing back; partial table style cell margins; a table style's own cell and conditional table properties. See MODIFICATIONS.md.
+// Modified by Socratics, 2026: theme references kept for writing back; partial table style cell margins; a table style's own cell and conditional table properties; shading turned off. See MODIFICATIONS.md.
 //! Styles: paragraph, character, table and linked styles with `based on` chains, plus the
 //! built-in style set (our own values in the spirit of a modern word processor's defaults).
 
@@ -7,8 +7,8 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 use crate::props::{
-    Align, Border, BorderStyle, Borders, CellProps, CharProps, LineSpacing, ParaProps, PropChange, Rgb, TabAlign, TabLeader, TabStop, TableLook,
-    TextColor, ThemeRefs, Underline, VAlign,
+    Align, Border, BorderStyle, Borders, CellProps, CharProps, LineSpacing, ParaProps, PropChange, Rgb, ShadingOff, TabAlign, TabLeader, TabStop,
+    TableLook, TextColor, ThemeRefs, Underline, VAlign,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
@@ -88,6 +88,10 @@ pub struct TableStyleParts {
     /// (`w:tblStylePr/w:tblPr/w:tblCellMar`), the sides as read; kept and written back.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub part_cell_margins: BTreeMap<TablePart, [Option<f32>; 4]>,
+    /// The conditional formats whose cell shading is turned off (`w:tblStylePr/w:tcPr/w:shd`
+    /// with no fill), as read: their cells get no fill from a format under them. Written back.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub part_shading_off: BTreeMap<TablePart, ShadingOff>,
     pub header_fill: Option<Rgb>,
     pub header_chr: CharProps,
     /// Cell borders of the header row (`firstRow` region's `w:tcBorders`): `between` is the
@@ -371,6 +375,7 @@ impl TableStyleParts {
             if pc.shading.is_some() {
                 c.shading = pc.shading;
             }
+            crate::props::overlay_shading_off(&mut c.shading, &mut c.shading_off, pc.shading, &pc.shading_off);
             if pc.borders.is_some() {
                 c.borders = pc.borders;
             }
@@ -383,6 +388,17 @@ impl TableStyleParts {
         }
         for (part, sides) in &patch.part_cell_margins {
             self.part_cell_margins.insert(*part, *sides);
+        }
+        // A part the patch shades is shaded, one it turns off isn't.
+        if !self.part_shading_off.is_empty() {
+            for part in TablePart::ALL {
+                if patch.part(part).fill.is_some() {
+                    self.part_shading_off.remove(&part);
+                }
+            }
+        }
+        for (part, off) in &patch.part_shading_off {
+            self.part_shading_off.insert(*part, off.clone());
         }
         self.header_fill = patch.header_fill.or(self.header_fill);
         self.header_chr.overlay(&patch.header_chr);

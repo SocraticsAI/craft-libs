@@ -1,11 +1,11 @@
-// Modified by Socratics, 2026: theme references written back; partial cell margins; a table style's own cell. See MODIFICATIONS.md.
+// Modified by Socratics, 2026: theme references written back; partial cell margins; a table style's own cell; shading turned off. See MODIFICATIONS.md.
 //! Property writers, in ECMA-376 schema element order.
 
 use craft_wordmodel::props::{
     Align, Border, BorderStyle, Borders, CellProps, CharProps, EastAsianLayout, HeightRule, Highlight, Kashida, LineSpacing, ParaProps, RowProps,
     TabAlign, TabLeader, TableFloat, TableLook, TableProps, TextColor, VAlign, VMerge, VertAlign,
 };
-use craft_wordmodel::props::{BorderThemeRefs, Rgb, ThemeColorRef, ThemeRefs};
+use craft_wordmodel::props::{BorderThemeRefs, Rgb, ShadingOff, ThemeColorRef, ThemeRefs};
 
 use crate::read::props::{COLOR_ATTRS, FILL_ATTRS};
 use crate::units::{n, twips};
@@ -36,6 +36,12 @@ fn theme_attrs(r: &ThemeColorRef, names: [&'static str; 3]) -> Vec<(&'static str
 fn empty_owned(w: &mut W, name: &str, attrs: &[(&str, String)]) {
     let refs: Vec<(&str, &str)> = attrs.iter().map(|(k, v)| (*k, v.as_str())).collect();
     w.empty(name, &refs);
+}
+
+/// A `w:shd` turning shading off, as read.
+pub(crate) fn shading_off_el(w: &mut W, off: &ShadingOff) {
+    let attrs: Vec<(&str, &str)> = off.attrs.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+    w.empty("w:shd", &attrs);
 }
 
 /// `w:shd` with a solid fill, and the theme fill the file named for it while it still holds.
@@ -183,6 +189,8 @@ pub fn rpr_inner(w: &mut W, c: &CharProps) {
     }
     if let Some(s) = c.shading {
         shd_el(w, s, theme.and_then(|t| t.shading.as_ref()));
+    } else if let Some(off) = c.live_shading_off() {
+        shading_off_el(w, off);
     }
     if let Some(v) = c.vert_align {
         w.val(
@@ -393,6 +401,8 @@ pub fn ppr_inner(w: &mut W, p: &ParaProps, framed: bool, num_change: Option<&Cha
     }
     if let Some(s) = p.shading {
         shd_el(w, s, shading_ref(&live));
+    } else if let Some(off) = p.live_shading_off() {
+        shading_off_el(w, off);
     }
     write_tabs(w, p);
     write_text_flow(w, p);
@@ -799,6 +809,8 @@ fn cell_formatting(w: &mut W, c: &CellProps) {
     }
     if let Some(s) = c.shading {
         shd_el(w, s, shading_ref(&live));
+    } else if let Some(off) = c.live_shading_off() {
+        shading_off_el(w, off);
     }
     if c.no_wrap {
         w.empty("w:noWrap", &[]);

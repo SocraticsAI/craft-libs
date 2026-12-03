@@ -1,6 +1,6 @@
-// Modified by Socratics, 2026: theme references kept for writing back; partial table cell margins. See MODIFICATIONS.md.
+// Modified by Socratics, 2026: theme references kept for writing back; partial table cell margins; shading turned off. See MODIFICATIONS.md.
 use super::char_props::PropChange;
-use super::color::Rgb;
+use super::color::{Rgb, ShadingOff};
 use super::para_props::{Align, Borders};
 use super::theme_refs::{ThemeRefs, live_box_theme};
 use super::{Deserialize, Serialize};
@@ -308,6 +308,9 @@ pub struct CellProps {
     pub span: u32,
     pub vmerge: VMerge,
     pub shading: Option<Rgb>,
+    /// Shading turned off (`shading` is then `None`), over shading the table style gives.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub shading_off: Option<Box<ShadingOff>>,
     pub borders: Option<Borders>,
     /// Theme colours the file named for the shading and borders, kept for writing back (never
     /// drawn; see [`ThemeRefs`]).
@@ -397,6 +400,11 @@ impl CellProps {
     pub fn live_partial_margins(&self) -> Option<[Option<f32>; 4]> {
         self.partial_margins.filter(|_| self.margins.is_none())
     }
+    /// Shading turned off, while no shading is set over it: the cell has no fill, whatever its
+    /// table style gives.
+    pub fn live_shading_off(&self) -> Option<&ShadingOff> {
+        self.shading_off.as_deref().filter(|_| self.shading.is_none())
+    }
     /// The theme references that still hold for the shading and borders; `None` when none does.
     pub fn live_theme(&self) -> Option<ThemeRefs> {
         live_box_theme(self.theme.as_deref(), self.shading, self.borders.as_ref())
@@ -412,5 +420,5 @@ eq_with_live_theme!(TableProps;
 eq_with_live_theme!(CellProps;
     width, width_pct, span, vmerge, shading, borders, valign, margins, text_direction, text_direction_set, no_wrap,
     hide_mark, fmt_change, picture;
-    live partial_margins => live_partial_margins
+    live partial_margins => live_partial_margins, shading_off => live_shading_off
 );

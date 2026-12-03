@@ -1,4 +1,4 @@
-// Modified by Socratics, 2026: theme references kept for writing back; partial cell margins. See MODIFICATIONS.md.
+// Modified by Socratics, 2026: theme references kept for writing back; partial cell margins; shading turned off. See MODIFICATIONS.md.
 //! `w:rPr`, `w:pPr`, table/row/cell and section property readers.
 
 use std::collections::HashMap;
@@ -343,6 +343,7 @@ impl PropCtx {
                 }
                 "w:shd" => {
                     c.shading = self.shd_fill(k);
+                    c.shading_off = shading_off(k, c.shading);
                     theme.shading = theme_ref(k, FILL_ATTRS, "w:fill", c.shading.map(TextColor::Rgb));
                 }
                 "w:vertAlign" => {
@@ -440,6 +441,7 @@ impl PropCtx {
                 }
                 "w:shd" => {
                     p.shading = self.shd_fill(k);
+                    p.shading_off = shading_off(k, p.shading);
                     theme.shading = theme_ref(k, FILL_ATTRS, "w:fill", p.shading.map(TextColor::Rgb));
                 }
                 "w:tabs" => {
@@ -564,6 +566,16 @@ pub(crate) fn theme_ref(e: &El, attrs: [&str; 3], fixed: &str, read: Option<Text
     let byte = |a: &str| e.attr(a).filter(|v| v.len() <= 2 && u8::from_str_radix(v, 16).is_ok()).map(str::to_string);
     let color = e.attr(fixed).filter(|v| v.len() <= 16 && TextColor::parse(v).is_some()).map(str::to_string);
     Some(ThemeColorRef { slot, tint: byte(tint), shade: byte(shade), fixed: color, read })
+}
+
+/// A `w:shd` that gives no fill (`shading`, what [`PropCtx::shd_fill`] made of it, is `None`):
+/// shading turned off, kept with its attributes as read (a few, short: a longer one is corrupt).
+pub(crate) fn shading_off(e: &El, shading: Option<Rgb>) -> Option<Box<craft_wordmodel::props::ShadingOff>> {
+    if shading.is_some() {
+        return None;
+    }
+    let attrs = e.attrs.iter().filter(|(k, v)| k.len() <= 64 && v.len() <= 64).take(16).cloned().collect();
+    Some(Box::new(craft_wordmodel::props::ShadingOff { attrs }))
 }
 
 /// `w:shd/@w:fill` (a solid fill colour; `auto` = none), ignoring theme fills ([`PropCtx::shd_fill`]).
@@ -790,6 +802,7 @@ pub fn tcpr(pc: &PropCtx, e: &El) -> (CellProps, bool) {
             }
             "w:shd" => {
                 c.shading = pc.shd_fill(k);
+                c.shading_off = shading_off(k, c.shading);
                 theme.shading = theme_ref(k, FILL_ATTRS, "w:fill", c.shading.map(TextColor::Rgb));
             }
             "w:noWrap" => c.no_wrap = on_off(k),

@@ -1,5 +1,6 @@
-// Modified by Socratics, 2026: theme references kept for writing back. See MODIFICATIONS.md.
-use super::color::{Rgb, TextColor};
+// Modified by Socratics, 2026: theme references kept for writing back; shading turned off. See MODIFICATIONS.md.
+use super::color::{Rgb, ShadingOff, TextColor};
+use super::overlay_shading_off;
 use super::para_props::Border;
 use super::theme_refs::{PatchSets, ThemeRefs, minus_theme, overlay_theme};
 use super::{Deserialize, Serialize};
@@ -268,6 +269,9 @@ pub struct CharProps {
     /// Character shading (background fill).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub shading: Option<Rgb>,
+    /// Shading turned off (`shading` is then `None`), over shading a style gives.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub shading_off: Option<Box<ShadingOff>>,
     /// Character border (`w:bdr`); `style: None` = explicitly no border.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub border: Option<Border>,
@@ -506,6 +510,9 @@ impl CharProps {
         self.minus_run_visibility(base);
         self.minus_script_style(base);
         self.minus_document_marks(base);
+        if self.shading_off == base.shading_off {
+            self.shading_off = None;
+        }
         minus_theme(&mut self.theme, base.theme.as_deref());
         self
     }
@@ -539,7 +546,7 @@ impl CharProps {
             font_cs: patch.font_cs.is_some(),
             color: patch.color.is_some(),
             underline: patch.underline_color.is_some(),
-            shading: patch.shading.is_some(),
+            shading: patch.shading.is_some() || patch.shading_off.is_some(),
             border: patch.border.is_some(),
             borders: false,
         };
@@ -547,6 +554,7 @@ impl CharProps {
             overlay_theme(&mut self.theme, patch.theme.as_deref(), set);
         }
         self.overlay_text_style(patch);
+        overlay_shading_off(&mut self.shading, &mut self.shading_off, patch.shading, &patch.shading_off);
         self.overlay_run_visibility(patch);
         self.overlay_script_style(patch);
         self.overlay_document_marks(patch);
@@ -607,6 +615,10 @@ impl CharProps {
     pub fn formatting(&self) -> CharProps {
         CharProps { link: None, ins: None, del: None, fmt_change: None, theme: self.live_theme().map(Box::new), ..self.clone() }
     }
+    /// Shading turned off, while no shading is set over it.
+    pub fn live_shading_off(&self) -> Option<&ShadingOff> {
+        self.shading_off.as_deref().filter(|_| self.shading.is_none())
+    }
     /// The theme references that still hold: each one's property still has the value the file
     /// gave it. `None` when none does. Writers write these; the others are stale.
     pub fn live_theme(&self) -> Option<ThemeRefs> {
@@ -629,5 +641,6 @@ eq_with_live_theme!(CharProps;
     style, font, sym_font, size, bold, italic, underline, underline_color, strike, double_strike, color, highlight, shading, border,
     vert_align, caps, small_caps, hidden, web_hidden, snap_to_grid, spacing, scale, position, kern, emphasis, ligatures, outline, shadow,
     emboss, engrave, text_effects, lang, no_proof, rtl, cs, font_cs, font_ea, size_cs, bold_cs, italic_cs, lang_bidi, lang_ea,
-    east_asian_layout, link, ins, del, fmt_change
+    east_asian_layout, link, ins, del, fmt_change;
+    live shading_off => live_shading_off
 );

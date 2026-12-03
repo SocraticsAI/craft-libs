@@ -1,4 +1,4 @@
-// Modified by Socratics, 2026: theme references in the exhaustive literals. See MODIFICATIONS.md.
+// Modified by Socratics, 2026: theme references and shading turned off in the exhaustive literals. See MODIFICATIONS.md.
 //! Round-trip tests: build documents programmatically → write → read → compare.
 
 use craft_wordmodel::fill::Fill;
@@ -143,6 +143,8 @@ fn every_char_prop_round_trips() {
         fmt_change: None,
         // Theme references only come from a file (theme_refs.rs).
         theme: None,
+        // Shading turned off only comes from a file (shading_off.rs).
+        shading_off: None,
     };
     let auto =
         CharProps { color: Some(TextColor::Auto), highlight: Some(Highlight::None), vert_align: Some(VertAlign::Subscript), ..Default::default() };
@@ -227,6 +229,8 @@ fn every_para_prop_round_trips() {
         text_alignment: Some(TextAlignment::Top),
         // Theme references only come from a file (theme_refs.rs).
         theme: None,
+        // Shading turned off only comes from a file (shading_off.rs).
+        shading_off: None,
     };
     let variants = [
         ParaProps { line_spacing: Some(LineSpacing::AtLeast(14.0)), indent_first: Some(24.0), align: Some(Align::Center), ..Default::default() },

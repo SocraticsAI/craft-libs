@@ -70,3 +70,20 @@ changes touch carries a notice on its first line.
      without them is written as before.
    - Files: `crates/wordmodel/src/styles.rs`, `crates/docx/src/{read/styles.rs,write/props.rs,write/styles.rs}`,
      `crates/docx/tests/it/{main.rs,table_style_cells.rs}`. Could be proposed upstream.
+4. **Shading turned off** (2026). A `w:shd` that gives no fill (`w:val="clear" w:color="auto" w:fill="auto"`, or
+   `w:val="nil"`) turns off shading a style gives, but was read as no shading at all and dropped, so the style's
+   shading came back, in Word and in layout.
+   - Model: `props::ShadingOff` (the element's attributes as read) in a new `shading_off` on `CharProps`,
+     `ParaProps` and `CellProps` (boxed, so the properties stay small), and `TableStyleParts::part_shading_off`
+     for conditional formats. A table style's own `w:tcPr` (`TableStyleParts::cell`) has it through `CellProps`.
+   - Layout: `CharProps::overlay` and `ParaProps::overlay` (and so `StyleSheet::resolve_char`/`resolve_para`)
+     clear the shading under an off-switch, and one setting shading drops the off-switch under it;
+     `TableStyleParts::overlay` does the same for a table style's own cell and keeps, per conditional format, the
+     shading turned off unless a style over it shades that part. A cell's `live_shading_off()` says its fill is
+     off whatever its table style gives (for an app's layout to honour), and `part_shading_off` says the same for
+     a conditional format. Equality compares the off-switch only where no shading is set over it.
+   - Written back as read wherever it was: run and paragraph properties, styles' run and paragraph properties,
+     cells, a table style's own cell and its conditional formats.
+   - Files: `crates/wordmodel/src/{props.rs,styles.rs,props/color.rs,props/char_props.rs,props/para_props.rs,props/table_props.rs}`,
+     `crates/docx/src/{read/props.rs,read/styles.rs,write/props.rs,write/styles.rs}`,
+     `crates/docx/tests/it/{main.rs,roundtrip.rs,shading_off.rs}`. Could be proposed upstream.

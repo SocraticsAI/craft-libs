@@ -1,6 +1,7 @@
-// Modified by Socratics, 2026: theme references kept for writing back. See MODIFICATIONS.md.
+// Modified by Socratics, 2026: theme references kept for writing back; shading turned off. See MODIFICATIONS.md.
 use super::char_props::{NumChange, PropChange};
-use super::color::Rgb;
+use super::color::{Rgb, ShadingOff};
+use super::overlay_shading_off;
 use super::theme_refs::{PatchSets, ThemeRefs, live_box_theme, overlay_theme};
 use super::{Deserialize, Serialize};
 
@@ -489,6 +490,9 @@ pub struct ParaProps {
     pub tabs: Option<Vec<TabStop>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub shading: Option<Rgb>,
+    /// Shading turned off (`shading` is then `None`), over shading a style gives.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub shading_off: Option<Box<ShadingOff>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub borders: Option<Borders>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -559,11 +563,13 @@ pub struct ParaProps {
 
 impl ParaProps {
     pub fn overlay(&mut self, patch: &ParaProps) {
-        let set = PatchSets { shading: patch.shading.is_some(), borders: patch.borders.is_some(), ..PatchSets::default() };
+        let set =
+            PatchSets { shading: patch.shading.is_some() || patch.shading_off.is_some(), borders: patch.borders.is_some(), ..PatchSets::default() };
         if set.any() || patch.theme.is_some() {
             overlay_theme(&mut self.theme, patch.theme.as_deref(), set);
         }
         self.overlay_layout(patch);
+        overlay_shading_off(&mut self.shading, &mut self.shading_off, patch.shading, &patch.shading_off);
         self.overlay_pagination(patch);
         self.overlay_script_layout(patch);
     }
@@ -602,6 +608,10 @@ impl ParaProps {
     pub fn live_theme(&self) -> Option<ThemeRefs> {
         live_box_theme(self.theme.as_deref(), self.shading, self.borders.as_ref())
     }
+    /// Shading turned off, while no shading is set over it.
+    pub fn live_shading_off(&self) -> Option<&ShadingOff> {
+        self.shading_off.as_deref().filter(|_| self.shading.is_none())
+    }
     /// Just the formatting: without the tracked changes.
     pub fn formatting(&self) -> ParaProps {
         ParaProps { num_change: None, fmt_change: None, ..self.clone() }
@@ -613,5 +623,6 @@ eq_with_live_theme!(ParaProps;
     space_before, space_after, space_before_auto, space_after_auto, line_spacing, contextual_spacing, mirror_indents, adjust_right_indent,
     keep_next, keep_lines, page_break_before, widow_control, outline_level, numbering, tabs, shading, borders, suppress_hyphens,
     suppress_line_numbers, bidi, text_direction, drop_cap, drop_cap_margin, drop_cap_distance, drop_cap_font, frame, kinsoku, word_wrap,
-    overflow_punct, top_line_punct, auto_space_de, auto_space_dn, num_change, fmt_change, snap_to_grid, text_alignment
+    overflow_punct, top_line_punct, auto_space_de, auto_space_dn, num_change, fmt_change, snap_to_grid, text_alignment;
+    live shading_off => live_shading_off
 );

@@ -1,4 +1,4 @@
-// Modified by Socratics, 2026: theme references written back; partial table style cell margins; a table style's own cell and conditional table properties. See MODIFICATIONS.md.
+// Modified by Socratics, 2026: theme references written back; partial table style cell margins; a table style's own cell and conditional table properties; shading turned off. See MODIFICATIONS.md.
 use super::{Level, LevelSuffix, ParaProps, Style, StyleKind, TablePart, VAlign, W, Writer, props, xml};
 use crate::write::props::open_change;
 use craft_wordmodel::Document;
@@ -153,7 +153,8 @@ fn table_style_parts_xml(w: &mut W, t: &craft_wordmodel::styles::TableStyleParts
         let has_rpr = props::has_rpr(&f.chr);
         // The whole table's borders are its table borders (`w:tblPr` above).
         let borders = f.borders.filter(|_| part != TablePart::WholeTable);
-        let has_tc = f.fill.is_some() || borders.is_some() || f.v_align.is_some();
+        let shading_off = t.part_shading_off.get(&part).filter(|_| f.fill.is_none());
+        let has_tc = f.fill.is_some() || shading_off.is_some() || borders.is_some() || f.v_align.is_some();
         let cell_margins = t.part_cell_margins.get(&part);
         if !has_rpr && !has_tc && f.align.is_none() && cell_margins.is_none() {
             continue;
@@ -182,6 +183,8 @@ fn table_style_parts_xml(w: &mut W, t: &craft_wordmodel::styles::TableStyleParts
             }
             if let Some(c) = f.fill {
                 props::shd_el(w, c, theme.and_then(|r| r.shading.as_ref()));
+            } else if let Some(off) = shading_off {
+                props::shading_off_el(w, off);
             }
             if let Some(v) = f.v_align {
                 w.val(
