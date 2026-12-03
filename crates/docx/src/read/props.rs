@@ -1,4 +1,4 @@
-// Modified by Socratics, 2026: theme references kept for writing back. See MODIFICATIONS.md.
+// Modified by Socratics, 2026: theme references kept for writing back; partial cell margins. See MODIFICATIONS.md.
 //! `w:rPr`, `w:pPr`, table/row/cell and section property readers.
 
 use std::collections::HashMap;
@@ -642,7 +642,8 @@ pub fn margins_over(e: &El, base: [f32; 4]) -> [f32; 4] {
     std::array::from_fn(|i| sides.get(i).copied().flatten().or_else(|| base.get(i).copied()).unwrap_or(0.0))
 }
 
-fn margin_sides(e: &El) -> [Option<f32>; 4] {
+/// The sides a margins element (`w:tblCellMar`, `w:tcMar`) gives: [top, left, bottom, right].
+pub fn margin_sides(e: &El) -> [Option<f32>; 4] {
     let get = |names: &[&str]| names.iter().find_map(|n| e.child(n)).and_then(|c| tw(c, "w:w")).map(|v| v.clamp(0.0, 1584.0));
     [get(&["w:top"]), get(&["w:left", "w:start"]), get(&["w:bottom"]), get(&["w:right", "w:end"])]
 }

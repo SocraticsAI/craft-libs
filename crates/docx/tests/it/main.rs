@@ -1,4 +1,4 @@
-// Modified by Socratics, 2026: theme reference tests. See MODIFICATIONS.md.
+// Modified by Socratics, 2026: theme reference and partial cell margin tests. See MODIFICATIONS.md.
 // The code came from an app whose lints allow this.
 #![allow(clippy::type_complexity)]
 mod alt_chunks;
@@ -31,6 +31,7 @@ mod malformed;
 mod missing_pictures;
 mod nested_block_controls;
 mod note_comments;
+mod partial_cell_margins;
 mod partial_table_margins;
 mod passthrough;
 mod picture_links;

@@ -1,3 +1,4 @@
+// Modified by Socratics, 2026: partial table cell margins kept for writing back. See MODIFICATIONS.md.
 use super::{
     Arc, Block, Blocks, Cell, CharProps, El, InlineObject, MAX_COLS, MAX_ROWS, MAX_TABLE_DEPTH, Node, NumChange, PB, Paragraph, Phase, PropChange,
     Reader, Rels, RevisionKind, Row, Run, RunCtx, StoryCtx, Table, children_of_choice, clean_text, collect, last_para_mut, para_block,
@@ -350,7 +351,7 @@ impl Reader<'_> {
             // 0.08" left and right, or none in a file with no default table style.
             if let Some(m) = p.child("w:tblCellMar") {
                 let base = self.table_margin_base(table.props.style.as_deref());
-                table.props.cell_margins = Some(crate::read::props::margins_over(m, base));
+                (table.props.cell_margins, table.props.partial_cell_margins) = table_margins(m, base);
             }
             if let Some(ch) = p.child("w:tblPrChange") {
                 let mut old = ch
@@ -359,7 +360,7 @@ impl Reader<'_> {
                         let mut props = self.pc.tblpr(o);
                         if let Some(m) = o.child("w:tblCellMar") {
                             let base = self.table_margin_base(props.style.as_deref());
-                            props.cell_margins = Some(crate::read::props::margins_over(m, base));
+                            (props.cell_margins, props.partial_cell_margins) = table_margins(m, base);
                         }
                         props
                     })
@@ -435,4 +436,13 @@ impl Reader<'_> {
         }
         Some(table)
     }
+}
+
+/// A table's `w:tblCellMar` over `base` (the margins it would have without one): its margins, and
+/// when it leaves sides out, the sides it gives, for writing it back as it was.
+fn table_margins(m: &El, base: [f32; 4]) -> (Option<[f32; 4]>, Option<craft_wordmodel::props::PartialCellMargins>) {
+    let margins = crate::read::props::margins_over(m, base);
+    let sides = crate::read::props::margin_sides(m);
+    let partial = (!sides.iter().all(Option::is_some)).then_some(craft_wordmodel::props::PartialCellMargins { sides, read: margins });
+    (Some(margins), partial)
 }

@@ -1,4 +1,4 @@
-// Modified by Socratics, 2026: theme references kept for writing back. See MODIFICATIONS.md.
+// Modified by Socratics, 2026: theme references kept for writing back; partial table style cell margins. See MODIFICATIONS.md.
 use super::{
     AbstractNum, DocxError, El, Level, LevelSuffix, Num, NumFormat, PartFormat, Reader, RevisionKind, Style, StyleKind, StyleSheet, TablePart,
     TableStyleParts, VAlign, flag, int, props, tw, u32_of,
@@ -287,7 +287,16 @@ impl Reader<'_> {
             }
             t.fill = tp.child("w:shd").and_then(|e| self.pc.shd_fill(e));
             whole.shading = tp.child("w:shd").and_then(|e| props::theme_ref(e, props::FILL_ATTRS, "w:fill", t.fill.map(TextColor::Rgb)));
-            t.cell_margins = tp.child("w:tblCellMar").map(props::margins);
+            // A `w:tblCellMar` giving every side is the style's margins; one leaving sides out (an
+            // empty one, as Google Docs writes) keeps them inheriting from the based-on style.
+            if let Some(m) = tp.child("w:tblCellMar") {
+                let sides = props::margin_sides(m);
+                if sides.iter().all(Option::is_some) {
+                    t.cell_margins = Some(props::margins(m));
+                } else {
+                    t.cell_margin_sides = Some(sides);
+                }
+            }
             t.band_size = tp.child_val("w:tblStyleRowBandSize").and_then(u32_of).map(|n| n.min(1000));
             t.col_band_size = tp.child_val("w:tblStyleColBandSize").and_then(u32_of).map(|n| n.min(1000));
         }

@@ -36,3 +36,19 @@ changes touch carries a notice on its first line.
    - Files: `crates/wordmodel/src/{props.rs,styles.rs,props/char_props.rs,props/para_props.rs,props/table_props.rs,props/theme_refs.rs}`,
      `crates/docx/src/{read.rs,read/props.rs,read/styles.rs,write/props.rs,write/styles.rs,write/story/section.rs}`,
      `crates/docx/tests/it/{main.rs,roundtrip.rs,theme_refs.rs}`. Could be proposed upstream.
+2. **Partial cell margins written back** (2026). A `w:tblCellMar` that leaves sides out was written back with every
+   missing side as 0: in a table style (Google Docs gives each table's style an empty one, based on a style with
+   100-twip margins) it took the inherited margins away, in Word and in layout. Now:
+   - Table styles: a `w:tblCellMar` with every side is `TableStyleParts::cell_margins` as before; one that leaves
+     sides out (or is empty) is the new `TableStyleParts::cell_margin_sides`, written back with only its sides.
+     `TableStyleParts::overlay` lays its sides over the based-on style's margins (Word's, the new
+     `styles::WORD_CELL_MARGINS`, under a style with none), so `StyleSheet::table_style` and layout get the
+     inherited sides; an empty one changes nothing.
+   - Tables: the reader already filled a partial `w:tblCellMar`'s missing sides from the style
+     (`TableProps::cell_margins`, which layout uses); the sides it gave are kept in the new
+     `TableProps::partial_cell_margins` (`PartialCellMargins`) and written back alone while the margins are
+     still those read. Edited margins are written whole, as before.
+   - Cells already kept a partial `w:tcMar` (`CellProps::partial_margins`).
+   - Files: `crates/wordmodel/src/{props.rs,styles.rs,props/table_props.rs}`,
+     `crates/docx/src/{read/props.rs,read/styles.rs,read/story/blocks.rs,write/props.rs,write/styles.rs}`,
+     `crates/docx/tests/it/{main.rs,partial_cell_margins.rs}`. Could be proposed upstream.

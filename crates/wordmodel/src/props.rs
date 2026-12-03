@@ -47,8 +47,8 @@ pub use para_props::{
     TextAlignment, TextFrame,
 };
 pub use table_props::{
-    CellPicture, CellProps, HeightRule, PictureRepeat, RowProps, TableFloat, TableLook, TableProps, TextDirection, TextVert, VAlign, VMerge,
-    anchor_ooxml, valign_from_anchor,
+    CellPicture, CellProps, HeightRule, PartialCellMargins, PictureRepeat, RowProps, TableFloat, TableLook, TableProps, TextDirection, TextVert,
+    VAlign, VMerge, anchor_ooxml, valign_from_anchor,
 };
 pub use theme_refs::{BorderThemeRefs, LatinThemeFonts, ScriptThemeFont, ThemeColorRef, ThemeColorSlot, ThemeFont, ThemeRefs};
 

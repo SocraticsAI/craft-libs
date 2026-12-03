@@ -1,4 +1,4 @@
-// Modified by Socratics, 2026: theme references kept for writing back. See MODIFICATIONS.md.
+// Modified by Socratics, 2026: theme references kept for writing back; partial table cell margins. See MODIFICATIONS.md.
 use super::char_props::PropChange;
 use super::color::Rgb;
 use super::para_props::{Align, Borders};
@@ -123,6 +123,24 @@ pub fn anchor_ooxml(a: VAlign) -> &'static str {
     }
 }
 
+/// A table's `w:tblCellMar` that left sides out (ECMA-376 §17.4.42): the sides it gave, points
+/// (top, left, bottom, right), and the margins the reader made of them with the inherited ones
+/// ([`TableProps::cell_margins`]).
+#[derive(Clone, Copy, Debug, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct PartialCellMargins {
+    pub sides: [Option<f32>; 4],
+    pub read: [f32; 4],
+}
+
+impl PartialCellMargins {
+    /// The sides to write for a table whose margins are now `margins`: those given, while the
+    /// margins are still the ones read.
+    pub fn sides_for(&self, margins: Option<[f32; 4]>) -> Option<[Option<f32>; 4]> {
+        (margins == Some(self.read)).then_some(self.sides)
+    }
+}
+
 /// Table-wide properties.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -138,6 +156,10 @@ pub struct TableProps {
     pub borders: Option<Borders>,
     /// Default cell margins (top, left, bottom, right), points.
     pub cell_margins: Option<[f32; 4]>,
+    /// A `w:tblCellMar` that left sides out, as read: written back with only those sides while
+    /// `cell_margins` is still what the reader made of it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub partial_cell_margins: Option<PartialCellMargins>,
     /// Fixed column widths (no auto-fit).
     pub fixed: bool,
     /// Table style options ("look"): header row, total row, banded rows, first column, last
@@ -370,7 +392,7 @@ impl CellProps {
 }
 
 eq_with_live_theme!(TableProps;
-    style, width, width_pct, align, indent, borders, cell_margins, fixed, look, shading, caption, description, float, fmt_change,
+    style, width, width_pct, align, indent, borders, cell_margins, partial_cell_margins, fixed, look, shading, caption, description, float, fmt_change,
     bidi_visual, space_before, space_after
 );
 

@@ -1,4 +1,4 @@
-// Modified by Socratics, 2026: theme references written back. See MODIFICATIONS.md.
+// Modified by Socratics, 2026: theme references written back; partial cell margins. See MODIFICATIONS.md.
 //! Property writers, in ECMA-376 schema element order.
 
 use craft_wordmodel::props::{
@@ -570,7 +570,8 @@ pub fn margins(w: &mut W, tag: &str, m: &[f32; 4]) {
     margin_sides(w, tag, &m.map(Some));
 }
 
-fn margin_sides(w: &mut W, tag: &str, m: &[Option<f32>; 4]) {
+/// A margins element with only the sides given.
+pub(crate) fn margin_sides(w: &mut W, tag: &str, m: &[Option<f32>; 4]) {
     w.open(tag, &[]);
     for (name, value) in ["w:top", "w:left", "w:bottom", "w:right"].iter().zip(m.iter()) {
         if let Some(v) = value {
@@ -655,8 +656,11 @@ fn tblpr_inner(w: &mut W, t: &TableProps) {
     if t.fixed {
         w.empty("w:tblLayout", &[("w:type", "fixed")]);
     }
-    if let Some(m) = &t.cell_margins {
-        margins(w, "w:tblCellMar", m);
+    match (&t.cell_margins, t.partial_cell_margins.and_then(|p| p.sides_for(t.cell_margins))) {
+        // Only the sides the file gave, while the margins are still those read.
+        (Some(_), Some(sides)) => margin_sides(w, "w:tblCellMar", &sides),
+        (Some(m), None) => margins(w, "w:tblCellMar", m),
+        (None, _) => {}
     }
     let look = look_attrs(&t.look);
     let refs: Vec<(&str, &str)> = look.iter().map(|(k, v)| (*k, v.as_str())).collect();
@@ -711,8 +715,11 @@ fn tblprex(w: &mut W, t: &TableProps) {
     if t.fixed {
         w.empty("w:tblLayout", &[("w:type", "fixed")]);
     }
-    if let Some(m) = &t.cell_margins {
-        margins(w, "w:tblCellMar", m);
+    match (&t.cell_margins, t.partial_cell_margins.and_then(|p| p.sides_for(t.cell_margins))) {
+        // Only the sides the file gave, while the margins are still those read.
+        (Some(_), Some(sides)) => margin_sides(w, "w:tblCellMar", &sides),
+        (Some(m), None) => margins(w, "w:tblCellMar", m),
+        (None, _) => {}
     }
     w.close("w:tblPrEx");
 }

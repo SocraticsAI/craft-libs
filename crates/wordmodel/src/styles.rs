@@ -1,4 +1,4 @@
-// Modified by Socratics, 2026: theme references kept for writing back. See MODIFICATIONS.md.
+// Modified by Socratics, 2026: theme references kept for writing back; partial table style cell margins. See MODIFICATIONS.md.
 //! Styles: paragraph, character, table and linked styles with `based on` chains, plus the
 //! built-in style set (our own values in the spirit of a modern word processor's defaults).
 
@@ -61,6 +61,10 @@ pub struct Style {
     pub chr_change: Option<Box<PropChange<CharProps>>>,
 }
 
+/// Word's cell margins under a table style that sets none (the Normal Table style): 0.08" left
+/// and right, none above or below; points.
+pub const WORD_CELL_MARGINS: [f32; 4] = [0.0, 5.4, 0.0, 5.4];
+
 /// Table style conditional formats (shading + character formatting per region).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Default)]
 #[serde(default, rename_all = "camelCase")]
@@ -70,6 +74,11 @@ pub struct TableStyleParts {
     pub fill: Option<Rgb>,
     /// Cell margins, points: [top, left, bottom, right] (`w:tblCellMar`).
     pub cell_margins: Option<[f32; 4]>,
+    /// A `w:tblCellMar` that gives some sides or none, as read (`cell_margins` is then `None`):
+    /// the sides it leaves out inherit from the based-on style ([`TableStyleParts::overlay`]),
+    /// and a writer writes it back with only the sides it gives.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cell_margin_sides: Option<[Option<f32>; 4]>,
     pub header_fill: Option<Rgb>,
     pub header_chr: CharProps,
     /// Cell borders of the header row (`firstRow` region's `w:tcBorders`): `between` is the
@@ -331,7 +340,17 @@ impl TableStyleParts {
         self.col_band_size = patch.col_band_size.or(self.col_band_size);
         self.band_chr.overlay(&patch.band_chr);
         self.fill = patch.fill.or(self.fill);
-        self.cell_margins = patch.cell_margins.or(self.cell_margins);
+        self.cell_margins = match (patch.cell_margins, patch.cell_margin_sides) {
+            (Some(m), _) => Some(m),
+            // The sides a partial `w:tblCellMar` gives over the based-on style's (Word's 0.08" left
+            // and right, none above or below, under a style without any); one giving none changes
+            // nothing.
+            (None, Some(sides)) if sides.iter().any(Option::is_some) => {
+                let base = self.cell_margins.unwrap_or(WORD_CELL_MARGINS);
+                Some(std::array::from_fn(|i| sides[i].unwrap_or(base[i])))
+            }
+            _ => self.cell_margins,
+        };
         self.header_fill = patch.header_fill.or(self.header_fill);
         self.header_chr.overlay(&patch.header_chr);
         self.band_fill = patch.band_fill.or(self.band_fill);

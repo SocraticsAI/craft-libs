@@ -1,4 +1,4 @@
-// Modified by Socratics, 2026: theme references written back. See MODIFICATIONS.md.
+// Modified by Socratics, 2026: theme references written back; partial table style cell margins. See MODIFICATIONS.md.
 use super::{Level, LevelSuffix, ParaProps, Style, StyleKind, TablePart, VAlign, W, Writer, props, xml};
 use crate::write::props::open_change;
 use craft_wordmodel::Document;
@@ -115,7 +115,7 @@ fn style_xml(wr: &mut Writer<'_>, w: &mut W, st: &Style, flagged: &[StyleKind]) 
     }
     style_property_xml(wr, w, st);
     if let Some(t) = &st.table {
-        if t.borders.is_some() || t.cell_margins.is_some() || t.band_size.is_some() || t.col_band_size.is_some() {
+        if t.borders.is_some() || t.cell_margins.is_some() || t.cell_margin_sides.is_some() || t.band_size.is_some() || t.col_band_size.is_some() {
             w.open("w:tblPr", &[]);
             if let Some(n) = t.band_size {
                 w.val("w:tblStyleRowBandSize", &n.min(1000).to_string());
@@ -128,6 +128,9 @@ fn style_xml(wr: &mut Writer<'_>, w: &mut W, st: &Style, flagged: &[StyleKind]) 
             }
             if let Some(m) = &t.cell_margins {
                 props::margins(w, "w:tblCellMar", m);
+            } else if let Some(sides) = &t.cell_margin_sides {
+                // Only the sides the file gave; the others inherit.
+                props::margin_sides(w, "w:tblCellMar", sides);
             }
             w.close("w:tblPr");
         }
